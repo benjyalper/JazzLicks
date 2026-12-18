@@ -487,10 +487,26 @@ export function coach(phrase, m, i, ahead = 'next') {
 
 export const GEN_DEFAULTS = {
   shape: 'arpUp', turnMin: 2, turnMax: 5, atTargets: true, chrom: 'med', into: 'mix',
-  breaks: true, leaps: true, rhythm: true,
+  breaks: true, breakLevel: 2, leaps: true, rhythm: true,
+  durations: true, durMin: '16', durMax: 'q',
 };
+// Breaks per level: chance at each spot, longest rest (8ths), notes before another break.
+const BREAKS = {
+  1: { p: 0.1, max: 2, gap: 7 },
+  2: { p: 0.2, max: 3, gap: 5 },
+  3: { p: 0.3, max: 4, gap: 4 },
+  4: { p: 0.45, max: 6, gap: 2 },
+};
+// Note lengths, shortest to longest, with how often bebop lines use each.
+export const DUR_STEPS = [
+  { id: '16', label: '16th', slots: 0.5, weight: 1.4 },
+  { id: '8', label: '8th', slots: 1, weight: 6 },
+  { id: 'q', label: 'Quarter', slots: 2, weight: 1.8 },
+  { id: 'qd', label: 'Dotted quarter', slots: 3, weight: 0.7 },
+  { id: 'h', label: 'Half', slots: 4, weight: 0.5 },
+];
 const CHROM_P = { low: 0.15, med: 0.35, high: 0.6 };
-export const TICKS = (n) => (n.dur === '16' ? 6 : n.dur === 'q' ? 24 : n.trip ? 8 : 12);
+export const TICKS = (n) => ({ 16: 6, 8: 12, q: 24, h: 48 }[n.dur] || 12) * (n.trip ? 2 / 3 : 1) * (n.dots ? 1.5 : 1);
 
 // Small seeded random generator, so "New line" gives a fresh but repeatable line.
 function rng(seed) {
@@ -631,14 +647,27 @@ export function generateLine(phrase, m, i, ahead, settings, seed) {
     };
 
     // Free part, in rhythm cells on the 8th grid.
+    const BR = BREAKS[S.breakLevel] || BREAKS[2];
+    const iMin = DUR_STEPS.findIndex((d) => d.id === S.durMin);
+    const iMax = DUR_STEPS.findIndex((d) => d.id === S.durMax);
+    const allowed = S.durations
+      ? DUR_STEPS.slice(Math.max(0, Math.min(iMin, iMax)), Math.max(iMin, iMax, 0) + 1)
+      : DUR_STEPS.filter((d) => d.id === '8');
+    // A chord tone near the line, for notes that are held.
+    const onChordTone = (p) => {
+      if (deg(p.x, chord).chordTone) return p;
+      const y = arpStep(p.x, chord, dir);
+      if (y >= LOW && y <= HIGH && deg(y, chord).chordTone) { pos = y; return { x: y, tag: 'arp' }; }
+      return p;
+    };
     let ct = t;
     while (ct < freeEnd) {
       const remain = (freeEnd - ct) / EIGHTH;
       const onBeat = ct % BEAT === 0;
       // A break: a rest that ends the phrase; the next one usually comes in on an "and".
-      if (S.breaks && sinceBreak >= 5 && remain >= 4 && rand() < 0.2) {
-        let len = 1 + Math.floor(rand() * Math.min(3, remain - 3));
-        if ((ct + len * EIGHTH) % BEAT === 0 && rand() < 0.7) len += len < remain - 3 ? 1 : -1;
+      if (S.breaks && sinceBreak >= BR.gap && remain >= 3 && rand() < BR.p) {
+        let len = 1 + Math.floor(rand() * Math.min(BR.max, remain - 2));
+        if ((ct + len * EIGHTH) % BEAT === 0 && rand() < 0.7) len += len < remain - 2 ? 1 : -1;
         len = Math.max(1, len);
         // Write the rests the way they're read: quarter rests on the beats, 8ths otherwise.
         for (let at = ct, n = len; n > 0;) {
@@ -649,37 +678,40 @@ export function generateLine(phrase, m, i, ahead, settings, seed) {
         afterBreak = true;
         continue;
       }
-      if (S.rhythm && onBeat && remain >= 2 && rand() < 0.3) {
-        const kind = rand();
-        if (kind < 0.45) {
-          // Triplet turn: three notes in the time of two 8ths.
-          for (let j = 0; j < 3; j++) { const p = nextPitch(ct + j * 8); note(p.x, p.tag, { trip: true }); }
-        } else if (kind < 0.75) {
-          // A quarter note, sitting on a chord tone.
-          let p = nextPitch(ct);
-          if (!deg(p.x, chord).chordTone) {
-            const ct2 = arpStep(p.x, chord, dir);
-            if (ct2 >= LOW && ct2 <= HIGH && deg(ct2, chord).chordTone) { pos = ct2; p = { x: ct2, tag: 'arp' }; }
-          }
-          note(p.x, p.tag, { dur: 'q' });
-        } else {
-          // An 8th, then a quick pair of 16ths.
-          let p = nextPitch(ct); note(p.x, p.tag);
-          p = nextPitch(ct + 12); note(p.x, p.tag, { dur: '16' });
-          p = nextPitch(ct + 18); note(p.x, p.tag, { dur: '16' });
-        }
+      // Triplet turn on a beat (Rhythm): three notes in the time of two 8ths.
+      if (S.rhythm && onBeat && remain >= 2 && rand() < 0.14) {
+        for (let j = 0; j < 3; j++) { const p = nextPitch(ct + j * 8); note(p.x, p.tag, { trip: true }); }
         ct += BEAT;
         continue;
       }
-      if (S.rhythm && !onBeat && rand() < 0.12) {
+      // Pick a note length from the allowed range, the way bebop uses them:
+      // quarters, dotted quarters and halves sit on chord tones, longer ones on
+      // strong beats; 16ths come in quick pairs; 8ths carry the line.
+      const options = allowed.filter((d) => {
+        if (d.slots > remain) return false;
+        if (d.id === 'qd') return onBeat;
+        if (d.id === 'h') return ct % (2 * BEAT) === 0;
+        return true;
+      }).map((d) => ({ d, w: d.weight * (d.id === 'q' && !onBeat ? 0.5 : 1) * (d.id === '16' && onBeat ? 0.5 : 1) }));
+      if (!options.length) {
+        // Nothing in the range fits the space left (e.g. only halves allowed): fill with an 8th.
+        const p = nextPitch(ct); note(p.x, p.tag); ct += EIGHTH; continue;
+      }
+      let pick = rand() * options.reduce((x, o) => x + o.w, 0);
+      const d = (options.find((o) => (pick -= o.w) <= 0) || options[options.length - 1]).d;
+      if (d.id === '16') {
         let p = nextPitch(ct); note(p.x, p.tag, { dur: '16' });
         p = nextPitch(ct + 6); note(p.x, p.tag, { dur: '16' });
         ct += EIGHTH;
-        continue;
+      } else if (d.id === '8') {
+        const p = nextPitch(ct); note(p.x, p.tag); ct += EIGHTH;
+      } else {
+        const p = onChordTone(nextPitch(ct));
+        const extra = d.id === 'q' ? { dur: 'q' } : d.id === 'qd' ? { dur: 'q', dots: 1 } : { dur: 'h' };
+        note(p.x, p.tag, extra);
+        ct += d.slots * EIGHTH;
+        if (d.id === 'h' || d.id === 'qd') left = Math.min(left, 1); // a held note tends to end a run
       }
-      const p = nextPitch(ct);
-      note(p.x, p.tag);
-      ct += EIGHTH;
     }
 
     // Target: the next chord's 3rd or 7th nearest to the line (chord tones only).

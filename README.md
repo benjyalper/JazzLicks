@@ -47,10 +47,16 @@ Under the coach, the **🎷 Bebop line generator** writes a line from the select
 - **Chromatic:** how often a chromatic passing note fills a whole-step gap on an off-beat (low, medium or high).
 - **Into changes:** chromatic approach, enclosure, a mix, or plain.
 
-Three on/off switches add the rest of the bebop accent:
-- **Breaks:** rests that end a phrase; the next phrase usually comes in on an "and".
+On/off switches add the rest of the bebop accent:
+- **Breaks (level 1–4):** rests that end a phrase; the next phrase usually comes in on an "and". Level 4 gives the most and longest breaks, with short phrases between them.
 - **Leaps:** now and then a jump of a 6th to an octave to a chord tone, at a turn or after a break, answered by turning back.
-- **Rhythm:** triplet turns on the beat, 16th pairs, quarter notes on chord tones, and anticipated landings (struck on the "and" before the change and tied over).
+- **Rhythm:** triplet turns on the beat, and anticipated landings (struck on the "and" before the change and tied over).
+- **Durations, from … to …:** mixes note lengths within the range you set (16th, 8th, quarter, dotted quarter, half) the way bebop uses them:
+  - 8ths carry the line;
+  - 16ths come in quick pairs;
+  - quarters, dotted quarters and halves sit on chord tones, longer ones only on strong beats.
+
+  Off gives all 8ths.
 
 The landings stay on the changes whatever the rhythm.
 

@@ -9,7 +9,7 @@ import { openMic, startCapture, mixTake, encodeWav, encodeMp3, calibrate, stored
 import { STYLES } from './backing.js';
 import { initSync, notifyChange, connect, disconnect, syncNow, syncInfo } from './sync.js';
 import { seedCats, seedCatsNotes, seedOriginals } from './seed.js';
-import { analysePhrase, coach, ROLES, noteName, LOOK_AHEAD, generateLine, GEN_DEFAULTS, TICKS } from './analyse.js';
+import { analysePhrase, coach, ROLES, noteName, LOOK_AHEAD, generateLine, GEN_DEFAULTS, TICKS, DUR_STEPS } from './analyse.js';
 
 const STORAGE_KEY = 'jazzlicks.v1';
 const MAX_MEASURES = 8;
@@ -919,6 +919,20 @@ function buildGenerator(ref, p, isEditing, ahead, sel) {
   const toggle = (key, label, title) => h('label', { class: 'switch', title },
     h('input', { type: 'checkbox', checked: !!S[key], onchange: (e) => { setGen({ [key]: e.target.checked }); rerender(); } }),
     h('span', { class: 'slider' }), label);
+  const durSelect = (key, value) => {
+    const sel = h('select', { class: 'gen-dur', disabled: !S.durations, 'aria-label': key === 'durMin' ? 'Shortest note' : 'Longest note' },
+      ...DUR_STEPS.map((d) => h('option', { value: d.id, selected: d.id === value }, d.label)));
+    sel.addEventListener('change', () => {
+      const ids = DUR_STEPS.map((d) => d.id);
+      const patch = { [key]: sel.value };
+      // Keep shortest ≤ longest.
+      if (key === 'durMin' && ids.indexOf(sel.value) > ids.indexOf(S.durMax)) patch.durMax = sel.value;
+      if (key === 'durMax' && ids.indexOf(sel.value) < ids.indexOf(S.durMin)) patch.durMin = sel.value;
+      setGen(patch);
+      rerender();
+    });
+    return sel;
+  };
   let line = null;
   try { line = generateLine(p, state.sel.m, state.sel.i, ahead, S, genSeed); } catch (e) { console.error(e); }
   const atT = h('input', { type: 'checkbox', checked: S.atTargets, onchange: (e) => { setGen({ atTargets: e.target.checked }); rerender(); } });
@@ -932,22 +946,29 @@ function buildGenerator(ref, p, isEditing, ahead, sel) {
       seg([['approach', 'Approach'], ['enclosure', 'Enclosure'], ['mix', 'Mix'], ['plain', 'Plain']], S.into, 'into')),
     h('div', { class: 'gen-ctl' }, h('span', {}, 'Add'),
       toggle('breaks', 'Breaks', 'Rests that end a phrase; the next one often comes in on an "and"'),
+      h('div', { class: 'seg seg-small gen-level' + (S.breaks ? '' : ' off'), role: 'group', 'aria-label': 'How many breaks', title: '1 = a few short breaks … 4 = the most and longest breaks, with short phrases' },
+        ...[1, 2, 3, 4].map((lv) => h('button', { class: S.breakLevel === lv ? 'on' : '', disabled: !S.breaks, onclick: () => { setGen({ breakLevel: lv }); rerender(); } }, String(lv)))),
       toggle('leaps', 'Leaps', 'Now and then a jump of a 6th to an octave to a chord tone, answered by turning back'),
-      toggle('rhythm', 'Rhythm', 'Triplet turns, 16th pairs, quarter notes on chord tones, and anticipated landings')));
+      toggle('rhythm', 'Rhythm', 'Triplet turns on the beat, and anticipated landings (struck an 8th early, tied over the change)')),
+    h('div', { class: 'gen-ctl' }, h('span', {}, 'Note lengths'),
+      toggle('durations', 'Durations', 'Mix note lengths within the range, the way bebop uses them (off = all 8ths)'),
+      h('span', { class: S.durations ? '' : 'muted' }, 'from'), durSelect('durMin', S.durMin), h('span', { class: S.durations ? '' : 'muted' }, 'to'), durSelect('durMax', S.durMax)));
   const body = line
     ? h('div', { class: 'gen-line' },
       h('div', { class: 'coach-seq' },
         ...line.notes.map((n) => (n.rest
           ? h('span', { class: 'cn rest', title: n.dur === 'q' ? 'quarter rest' : '8th rest' }, n.dur === 'q' ? '𝄽' : '𝄾')
           : h('span', {
-            class: `cn${n.trip ? ' trip' : ''}${n.dur === '16' ? ' s16' : ''}${n.dur === 'q' ? ' q' : ''}`,
+            class: `cn${n.trip ? ' trip' : ''}${n.dur === '16' ? ' s16' : ''}${n.dur === 'q' || n.dur === 'h' ? ' q' : ''}`,
             style: `border-color:${GEN_TAGS[n.tag].color};color:${GEN_TAGS[n.tag].color}`,
-            title: `${GEN_TAGS[n.tag].label}${n.trip ? ', triplet' : n.dur === '16' ? ', 16th' : n.dur === 'q' ? ', quarter' : ''}${n.antic ? ', anticipation (tied over the change)' : ''}`,
-          }, noteName(n), n.trip ? h('sup', {}, '3') : null, n.dur === 'q' ? h('sup', {}, '♩') : null, n.tie ? h('span', { class: 'tie' }, '‿') : null))),
+            title: `${GEN_TAGS[n.tag].label}${n.trip ? ', triplet' : n.dur === '16' ? ', 16th' : n.dur === 'h' ? ', half note' : n.dur === 'q' ? (n.dots ? ', dotted quarter' : ', quarter') : ''}${n.antic ? ', anticipation (tied over the change)' : ''}`,
+          }, noteName(n), n.trip ? h('sup', {}, '3') : null,
+          n.dur === 'q' ? h('sup', {}, n.dots ? '♩.' : '♩') : null, n.dur === 'h' ? h('sup', {}, '𝅗𝅥') : null,
+          n.tie ? h('span', { class: 'tie' }, '‿') : null))),
         h('span', { class: 'cn-arrow' }, '→'),
         h('span', { class: 'cn land strong' }, `${noteName(line.land)} `, h('small', {}, line.land.degree))),
       h('div', { class: 'sc-legend' }, ...['arp', 'scale', 'chrom', 'enclosure', 'leap'].map((t) => h('span', { class: 'sc-key' }, h('i', { style: `background:${GEN_TAGS[t].color}` }), GEN_TAGS[t].label)),
-        h('span', { class: 'sc-key' }, '𝄾 rest · ³ triplet · small = 16th · ♩ quarter · ‿ tied')),
+        h('span', { class: 'sc-key' }, '𝄾 rest · ³ triplet · small = 16th · ♩ quarter · ♩. dotted quarter · 𝅗𝅥 half · ‿ tied')),
       h('ol', { class: 'coach-steps' }, ...line.steps.map((st) => h('li', {}, st))))
     : h('p', { class: 'coach-why' }, 'No line possible from here.');
   return h('div', { class: 'gen' },
@@ -993,7 +1014,7 @@ function hearLine(p, notes, at) {
 function insertLine(p, after, option) {
   const mk = (n) => (n.rest
     ? { rest: true, dur: n.dur || '8', dots: 0, tie: false }
-    : { rest: false, step: n.step, alter: n.alter, oct: n.oct, dur: n.dur || '8', dots: 0, tie: !!n.tie, ...(n.trip ? { trip: true } : {}) });
+    : { rest: false, step: n.step, alter: n.alter, oct: n.oct, dur: n.dur || '8', dots: n.dots || 0, tie: !!n.tie, ...(n.trip ? { trip: true } : {}) });
   // Looping back to bar 1: the landing is bar 1 itself, so only the line goes in.
   const notes = option.wrap ? option.notes.map(mk) : [...option.notes.map(mk), mk(option.land)];
   if (!notes.length) return;
