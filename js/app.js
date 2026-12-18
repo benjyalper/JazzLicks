@@ -855,8 +855,8 @@ function renderCoach(ref, p, isEditing) {
     }, x.label)));
   let plan;
   if (c.noChange) plan = `No chord change ahead: keep the line in ${c.scaleName} and aim chord tones at the beats.`;
-  else if (c.next) plan = `${chordName(c.next.chord)} arrives at ${c.next.slot}: ${c.next.slots === 0 ? 'right after this note' : `${c.next.slots} eighth${c.next.slots === 1 ? '' : 's'} to fill`}.`;
-  else plan = `Whole lines through ${c.route.map((r) => chordName(r.chord)).join(' → ')}${c.resolution ? ' (the resolution)' : ''}, landing on a chord tone at every change.`;
+  else if (c.next) plan = `${chordName(c.next.chord)} ${c.next.wrap ? 'comes round again at' : 'arrives at'} ${c.next.slot}: ${c.next.slots === 0 ? 'right after this note' : `${c.next.slots} eighth${c.next.slots === 1 ? '' : 's'} to fill`}.`;
+  else plan = `Whole lines through ${c.route.map((r) => chordName(r.chord) + (r.wrap ? ' (bar 1 again)' : '')).join(' → ')}${c.resolution ? ' (the resolution)' : ''}, landing on a chord tone at every change.`;
   const head = h('div', { class: 'coach-head' },
     h('div', { class: 'coach-top' }, h('b', {}, 'What next?'), h('span', { class: 'muted' }, 'Look ahead:'), aheadSeg),
     h('div', {}, `After ${c.note.name} (the ${c.note.degree} of ${chordName(c.note.chord)}), ${c.note.slot}. `, plan));
@@ -871,7 +871,7 @@ function renderCoach(ref, p, isEditing) {
       h('p', { class: 'coach-why' }, o.why),
       o.steps ? h('ol', { class: 'coach-steps' }, ...o.steps.map((st) => h('li', {}, st))) : null,
       h('div', { class: 'coach-btns' },
-        h('button', { class: 'btn', onclick: () => hearLine(p, [sel, ...o.notes, o.land]) }, '▶ Hear'),
+        h('button', { class: 'btn', onclick: () => hearLine(p, [sel, ...o.notes, o.land], c.note) }, '▶ Hear'),
         h('button', { class: 'btn primary', onclick: () => insertLine(p, c.insertAfter, o) }, 'Insert')));
   });
   ref.coachEl.replaceChildren(h('div', { class: 'coach' }, head, cards.length ? h('div', { class: 'coach-opts' }, ...cards) : null,
@@ -942,22 +942,35 @@ function buildGenerator(ref, p, isEditing, ahead, sel) {
     body,
     line ? h('div', { class: 'coach-btns' },
       h('button', { class: 'btn', onclick: () => { genSeed++; rerender(); } }, '🎲 New line'),
-      h('button', { class: 'btn', onclick: () => hearLine(p, [sel, ...line.notes, line.land]) }, '▶ Hear'),
+      h('button', { class: 'btn', onclick: () => hearLine(p, [sel, ...line.notes, line.land], coach(p, state.sel.m, state.sel.i, 'next').note) }, '▶ Hear'),
       h('button', { class: 'btn primary', onclick: () => insertLine(p, coach(p, state.sel.m, state.sel.i, 'next').insertAfter, line) }, 'Insert')) : null);
 }
 
 const AHEAD_KEY = 'jazzlicks.coachAhead';
 let hearTimers = [];
-function hearLine(p, notes) {
+// Play the selected note and the suggested 8ths after it, swung like the
+// app's playback (off-beat 8ths two-thirds through the beat; straight in Bossa).
+function hearLine(p, notes, at) {
   hearTimers.forEach(clearTimeout);
-  const gap = (60 / (p.tempo || 160)) / 2 * 1000;
-  hearTimers = notes.map((n, k) => setTimeout(() => previewNote(midi(n), p.instrument), k * gap));
+  const beat = 60 / (p.tempo || 160);
+  const swing = p.style !== 'latin';
+  const time = (tick) => {
+    const b = Math.floor(tick / 24);
+    let frac = (tick % 24) / 24;
+    if (swing && tick % 24 === 12) frac = 2 / 3;
+    return (b + frac) * beat;
+  };
+  const ticks = notes.map((_, k) => (k === 0 ? at.tick : at.end + (k - 1) * 12));
+  const t0 = time(ticks[0]);
+  hearTimers = notes.map((n, k) => setTimeout(() => previewNote(midi(n), p.instrument), (time(ticks[k]) - t0) * 1000));
 }
 
 // Write the suggested 8ths (and the landing note) after the selected note.
 function insertLine(p, after, option) {
   const mk = (n) => ({ rest: false, step: n.step, alter: n.alter, oct: n.oct, dur: '8', dots: 0, tie: false });
-  const notes = [...option.notes.map(mk), mk(option.land)];
+  // Looping back to bar 1: the landing is bar 1 itself, so only the line goes in.
+  const notes = option.wrap ? option.notes.map(mk) : [...option.notes.map(mk), mk(option.land)];
+  if (!notes.length) return;
   if (!withOverflow(p, () => p.measures[after.m].notes.splice(after.i + 1, 0, ...notes))) return;
   selectNote(p, notes[notes.length - 1]);
   audition(p, notes[notes.length - 1]);

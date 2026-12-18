@@ -49,6 +49,8 @@ Under the coach, the **🎷 Bebop line generator** writes a line from the select
 
 **🎲 New line** gives another variation; **▶ Hear** and **Insert** as in the coach.
 
+The coach and generator treat a lick as a cycle: from the last bar, lines lead back to bar 1's chord. If the lick starts on a chord tone, they land on that exact first note, so Insert fills only to the end of the lick. **▶ Hear** swings the 8ths, like playback; Bossa licks stay straight.
+
 ## Recording yourself (Minus 1)
 
 Each **Minus 1** track has a **● Rec** button. It asks for the microphone, plays a bar of count-in and then loops the track while recording you; press **■ Stop** when you're done. The take appears under the track: listen to it, balance **Track** and **You**, fine-tune the **Timing**, and **Download MP3** (or WAV). Press **⏱** once per device to calibrate: clap (or play a short note) on 10 clicks, and the app measures the delay between the sound leaving the device and your playing coming back in, then lines every take up by it. The track is recorded straight from the app, so use headphones and the microphone only hears you. Takes aren't stored in the app, so download the ones you want to keep. The MP3 encoder is [lamejs](https://github.com/zhuker/lamejs) (LGPL, in `lib/`).

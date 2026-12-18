@@ -221,7 +221,7 @@ function slotName(tick) {
 // Ways to get from `start` (on chord `cur`) to the next chord `next`, filling
 // `slots` 8ths and then landing on the change. `dir` is the way the line is
 // moving; `end` is the tick where the first of the slots starts.
-function segment(start, dir, cur, next, slots, end, key) {
+function segment(start, dir, cur, next, slots, end, key, forceTarget = null) {
   const flatsKey = isFlatKey(key);
   const spellCur = (x) => spellInChord(x, cur, key);
   const inRange = (xs) => xs.every((x) => x >= LOW && x <= HIGH);
@@ -268,7 +268,7 @@ function segment(start, dir, cur, next, slots, end, key) {
     if (d.chordTone && GUIDE.has(d.label)) targets.push(x);
   }
   targets.sort((p, q) => Math.abs(p - near) - Math.abs(q - near));
-  const target = targets[0];
+  const target = forceTarget !== null ? forceTarget : targets[0];
   if (target !== undefined) {
     const tNote = spellInChord(target, next, key);
     if (slots >= 1) {
@@ -323,6 +323,20 @@ function upcoming(list, cur, fromTick) {
   return out;
 }
 
+// The changes ahead, treating the lick as a cycle: after the last bar comes
+// bar 1 again. The wrap entry knows the lick's first note, if it starts on a
+// chord tone, so a line can lead straight into it.
+function cyclicChanges(list, cur, end, total, A) {
+  const out = upcoming(list, cur, end);
+  const first = list[0];
+  const firstNote = A.find((x) => x.tick === first.tick);
+  const fits = firstNote && deg(firstNote.midi, first.chord).chordTone ? firstNote.midi : null;
+  out.push({ chord: first.chord, tick: total + first.tick, wrap: true, firstNote: fits });
+  return out;
+}
+
+const slotOf = (c) => (c.wrap ? 'bar 1, beat 1 (looping back)' : slotName(c.tick));
+
 // Where does the progression resolve? A maj7 chord, or a minor chord reached
 // from its V7 (a fifth above). Returns how many changes to go through.
 function resolutionCount(cur, changes) {
@@ -360,23 +374,19 @@ export function coach(phrase, m, i, ahead = 'next') {
   const dir = prevMidi !== null && prevMidi < a.midi ? 1 : -1;
   const scaleName = `${noteName(spellInChord(rootPc(cur.root) + 60, cur, key))} ${scaleOf(cur).name}`;
   const out = {
-    note: { name: noteName(a.n), degree: here.label, chord: cur, slot: slotName(a.tick) },
+    note: { name: noteName(a.n), degree: here.label, chord: cur, slot: slotName(a.tick), tick: a.tick, end },
     scaleName, dir, insertAfter: a.last, options: [], ahead,
   };
 
-  let changes = upcoming(list, cur, end);
-  if (!changes.length && phrase.loop && list[0] && !(list[0].chord.root === cur.root && list[0].chord.quality === cur.quality)) {
-    changes = [{ chord: list[0].chord, tick: total + list[0].tick }];
-  }
-  if (!changes.length) { out.noChange = true; return out; }
+  const changes = cyclicChanges(list, cur, end, total, A);
 
   // ---- Next chord: every way in, explained.
   if (ahead === 'next') {
     const next = changes[0];
     const slots = Math.floor((next.tick - end) / EIGHTH);
-    out.next = { chord: next.chord, slots, slot: slotName(next.tick) };
+    out.next = { chord: next.chord, slots, slot: slotOf(next), wrap: !!next.wrap };
     const nameNext = (x) => noteName(spellInChord(x, next.chord, key));
-    for (const o of segment(a.midi, dir, cur, next.chord, slots, end, key)) {
+    for (const o of segment(a.midi, dir, cur, next.chord, slots, end, key, next.wrap ? next.firstNote : null)) {
       const way = o.dir < 0 ? 'down' : 'up';
       const L = o.land;
       let title;
@@ -396,7 +406,8 @@ export function coach(phrase, m, i, ahead = 'next') {
         title = `Enclose the ${L.degree} (${nameNext(L.midi)})`;
         why = `Circle the target: the scale note above (${o.detail.above}), the half step below (${o.detail.below}), then ${noteName(L)} on the beat. A classic bebop way into a new chord.`;
       }
-      out.options.push({ title, why, notes: o.notes, land: L });
+      if (next.wrap && next.firstNote !== null && L.midi === next.firstNote) why += ' It leads straight into the first note of the lick.';
+      out.options.push({ title, why, notes: o.notes, land: L, wrap: !!next.wrap });
     }
     return out;
   }
@@ -404,7 +415,7 @@ export function coach(phrase, m, i, ahead = 'next') {
   // ---- Further ahead: whole lines through several changes.
   const count = ahead === 'two' ? Math.min(2, changes.length) : ahead === 'res' ? resolutionCount(cur, changes) : changes.length;
   const route = changes.slice(0, count);
-  out.route = route.map((c) => ({ chord: c.chord, slot: slotName(c.tick) }));
+  out.route = route.map((c) => ({ chord: c.chord, slot: slotOf(c), wrap: !!c.wrap }));
   out.resolution = ahead === 'res';
 
   const RECIPES = [
@@ -446,20 +457,20 @@ export function coach(phrase, m, i, ahead = 'next') {
     route.forEach((c, idx) => {
       if (!ok) return;
       const slots = Math.max(0, Math.floor((c.tick - t) / EIGHTH));
-      const os = segment(pos, d, chord, c.chord, slots, t, key);
+      const os = segment(pos, d, chord, c.chord, slots, t, key, c.wrap ? c.firstNote : null);
       const o = r.pick(os, pos) || best(os.filter((x) => x.land.strong), pos, ['run', 'fix', 'approach', 'enclosure']) || os[0];
       if (!o) { ok = false; return; }
       notes.push(...o.notes);
       const last = idx === route.length - 1;
       if (!last) notes.push(o.land);
-      steps.push(`${noteName(o.land)} (${o.land.degree} of ${chordText(c.chord)}) by ${KIND_WORDS[o.kind]}`);
+      steps.push(`${noteName(o.land)} (${o.land.degree} of ${chordText(c.chord)}${c.wrap ? ', back at bar 1' : ''}) by ${KIND_WORDS[o.kind]}`);
       d = o.land.midi >= (o.mids.length ? o.mids[o.mids.length - 1] : pos) ? 1 : -1;
       if (o.land.midi > 79) d = -1; // above G5: turn down
       else if (o.land.midi < 62) d = 1; // below D4: turn up
       pos = o.land.midi;
       chord = c.chord;
       t = c.tick + EIGHTH; // the landing note takes an 8th
-      if (last) out.options.push({ title: r.title, why: r.intro, steps, notes, land: o.land });
+      if (last) out.options.push({ title: r.title, why: r.intro, steps, notes, land: o.land, wrap: !!c.wrap });
     });
     // Drop a line identical to one already shown.
     const opt = out.options[out.options.length - 1];
@@ -518,8 +529,8 @@ export function generateLine(phrase, m, i, ahead, settings, seed) {
   const cur0 = chordAt(a.tick);
   if (!cur0) return null;
   const end = a.tick + a.len;
-  const changes = upcoming(list, cur0, end);
-  if (!changes.length) return null;
+  const total = phrase.measures.length * MEASURE_TICKS;
+  const changes = cyclicChanges(list, cur0, end, total, A);
   const count = ahead === 'next' ? 1 : ahead === 'two' ? Math.min(2, changes.length) : ahead === 'res' ? resolutionCount(cur0, changes) : changes.length;
   const route = changes.slice(0, count);
   const key = phrase.keySig;
@@ -549,12 +560,19 @@ export function generateLine(phrase, m, i, ahead, settings, seed) {
     const tail = into === 'enclosure' ? 2 : into === 'approach' ? 1 : 0;
     const free = slots - tail;
     // Free part: runs that turn after turnMin–turnMax notes (or at a target).
+    // Looping back to a known first note: steer towards it near the end.
+    const goal = next.wrap && next.firstNote !== null ? next.firstNote : null;
+    let passed = false; // once the line has stepped past the goal, let it come back on its own
     for (let s = 0; s < free; s++) {
       const slotTick = t + s * EIGHTH;
       if (left <= 0 || pos > 84 || pos < 60) {
         dir = pos > 84 ? -1 : pos < 60 ? 1 : -dir;
         left = turnMin + Math.floor(rand() * (turnMax - turnMin + 1));
         runArp = rand() < 0.5;
+      }
+      if (goal !== null && !passed) {
+        const remaining = free - s;
+        if (remaining <= 3 || Math.abs(goal - pos) > remaining * 3) dir = Math.sign(goal - pos) || dir;
       }
       let x;
       let tag;
@@ -571,6 +589,7 @@ export function generateLine(phrase, m, i, ahead, settings, seed) {
         }
       }
       if (x < LOW || x > HIGH) { dir = -dir; x = scaleStep(pos, chord, dir); tag = 'scale'; }
+      if (goal !== null && x === goal) { x = scaleStep(goal, chord, dir); tag = 'scale'; passed = true; } // step past it; save it for the landing
       const n = push(x, chord, tag);
       if (tag === 'chrom') Object.assign(n, spellMidi(x, dir < 0 || isFlatKey(key)));
       pos = x;
@@ -586,7 +605,8 @@ export function generateLine(phrase, m, i, ahead, settings, seed) {
     }
     const aim = pos + dir * 2;
     cands.sort((p, q) => Math.abs(p - aim) - Math.abs(q - aim));
-    const target = cands[0];
+    // Looping back: lead into the lick's own first note when it's a chord tone.
+    const target = next.wrap && next.firstNote !== null && next.firstNote !== pos ? next.firstNote : cands[0];
     const tNote = spellInChord(target, next.chord, key);
     if (into === 'approach') {
       let appr = pos > target ? target + 1 : target - 1;
@@ -600,13 +620,13 @@ export function generateLine(phrase, m, i, ahead, settings, seed) {
     }
     const d = deg(target, next.chord);
     const land = { midi: target, ...tNote, tag: 'target', degree: d.label, strong: true, guide: true };
-    steps.push(`${noteName(tNote)} (${d.label} of ${chordText(next.chord)}) by ${into === 'plain' ? 'the line itself' : into}`);
+    steps.push(`${noteName(tNote)} (${d.label} of ${chordText(next.chord)}${next.wrap ? ', back at bar 1' : ''}) by ${into === 'plain' ? 'the line itself' : into}`);
     dir = target >= pos ? 1 : -1;
     pos = target;
     chord = next.chord;
     t = next.tick + EIGHTH;
     if (r < route.length - 1) notes.push(land);
-    else return { notes, land, steps, route: route.map((c) => chordText(c.chord)) };
+    else return { notes, land, steps, route: route.map((c) => chordText(c.chord) + (c.wrap ? ' (bar 1)' : '')), wrap: !!next.wrap };
   }
   return null;
 }
