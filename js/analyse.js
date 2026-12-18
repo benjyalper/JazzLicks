@@ -1,7 +1,7 @@
 // "Analyse": what each note of a line is doing (chord tone on the beat,
 // chromatic approach, enclosure, tension …), a short scorecard, and the
 // "What next?" coach that shows ways to continue a line into the next chord.
-import { STEPS, MEASURE_TICKS, noteTicks, midi, chordDegree, rootPc, spellMidi, isFlatKey } from './music.js';
+import { STEPS, MEASURE_TICKS, noteTicks, midi, chordDegree, rootPc, spellMidi, isFlatKey, chordText } from './music.js';
 import { chordList } from './backing.js';
 
 export const ROLES = {
@@ -187,6 +187,7 @@ function spellInChord(m, chord, keySig) {
 
 // A chromatic neighbour spelled against its target (D♯ below E, F above E).
 function spellNeighbour(m, target) {
+  if ([0, 2, 4, 5, 7, 9, 11].includes(pc(m))) return spellMidi(m, false); // a plain C, F … stays plain
   const i = STEPS.indexOf(target.step);
   const letter = STEPS[(i + (m < midi(target) ? 6 : 1)) % 7];
   return withLetter(m, letter) || spellMidi(m, m > midi(target));
@@ -217,11 +218,131 @@ function slotName(tick) {
   return `bar ${bar}, beat ${beat}${and}`;
 }
 
+// Ways to get from `start` (on chord `cur`) to the next chord `next`, filling
+// `slots` 8ths and then landing on the change. `dir` is the way the line is
+// moving; `end` is the tick where the first of the slots starts.
+function segment(start, dir, cur, next, slots, end, key) {
+  const flatsKey = isFlatKey(key);
+  const spellCur = (x) => spellInChord(x, cur, key);
+  const inRange = (xs) => xs.every((x) => x >= LOW && x <= HIGH);
+  const describe = (x) => {
+    const d = deg(x, next);
+    return { degree: d.label, strong: d.chordTone, guide: d.chordTone && GUIDE.has(d.label) };
+  };
+  const pathFor = (d) => {
+    const p = [start];
+    for (let s = 0; s < slots + 3; s++) p.push(scaleStep(p[p.length - 1], cur, d));
+    return p;
+  };
+  const opt = (kind, d, mids, spellers, land, detail = {}) => ({
+    kind, dir: d, mids, notes: mids.map((x, j) => ({ midi: x, ...spellers[j](x) })),
+    land: { midi: land, ...spellInChord(land, next, key), ...describe(land) }, detail,
+  });
+  const opts = [];
+  for (const d of [dir, -dir]) {
+    const path = pathFor(d);
+    const run = path.slice(1, slots + 1);
+    const landRun = path[slots + 1];
+    if (inRange([...run, landRun])) opts.push(opt('run', d, run, run.map(() => spellCur), landRun));
+    if (describe(landRun).strong || slots < 2) continue;
+    // One chromatic note in a whole-step gap, on an off-beat 8th (the bebop rule).
+    for (let j = slots - 1; j >= 1; j--) {
+      const gap = path[j + 1] - path[j];
+      if (Math.abs(gap) !== 2 || (end + j * EIGHTH) % BEAT === 0) continue;
+      const chrom = path[j] + Math.sign(gap);
+      const mids = [...path.slice(1, j + 1), chrom, ...path.slice(j + 1, slots)];
+      const land = path[slots];
+      if (!describe(land).strong || !inRange([...mids, land])) continue;
+      const flat = d < 0 || flatsKey;
+      opts.push(opt('fix', d, mids, mids.map((x, idx) => (idx === j ? () => spellMidi(x, flat) : spellCur)), land,
+        { chrom: noteName(spellMidi(chrom, flat)), between: [noteName(spellCur(path[j])), noteName(spellCur(path[j + 1]))] }));
+      break;
+    }
+  }
+  // Approach and enclosure into the 3rd or 7th nearest to where the line is heading.
+  const path = pathFor(dir);
+  const near = path[Math.min(slots + 1, path.length - 1)];
+  const targets = [];
+  for (let x = LOW + 2; x <= HIGH - 2; x++) {
+    const d = deg(x, next);
+    if (d.chordTone && GUIDE.has(d.label)) targets.push(x);
+  }
+  targets.sort((p, q) => Math.abs(p - near) - Math.abs(q - near));
+  const target = targets[0];
+  if (target !== undefined) {
+    const tNote = spellInChord(target, next, key);
+    if (slots >= 1) {
+      const lead = path.slice(1, slots);
+      const from = lead.length ? lead[lead.length - 1] : start;
+      let appr = from > target ? target + 1 : target - 1;
+      if (appr === from) appr = from > target ? target - 1 : target + 1; // don't repeat the note before
+      const mids = [...lead, appr];
+      if (inRange([...mids, target])) {
+        opts.push(opt('approach', dir, mids, [...lead.map(() => spellCur), () => spellNeighbour(appr, tNote)], target, { side: appr > target ? 'above' : 'below' }));
+      }
+    }
+    if (slots >= 2) {
+      const lead = path.slice(1, slots - 1);
+      const above = scaleStep(target, next, 1);
+      const below = target - 1;
+      const mids = [...lead, above, below];
+      if (inRange([...mids, target])) {
+        opts.push(opt('enclosure', dir, mids, [...lead.map(() => spellCur), () => spellInChord(above, next, key), () => spellNeighbour(below, tNote)], target,
+          { above: noteName(spellInChord(above, next, key)), below: noteName(spellNeighbour(below, tNote)) }));
+      }
+    }
+  }
+  return opts;
+}
+
+// Biggest leap in a line, in semitones (smaller = smoother).
+const leap = (from, mids, land) => {
+  let prev = from;
+  let max = 0;
+  for (const x of [...mids, land]) { max = Math.max(max, Math.abs(x - prev)); prev = x; }
+  return max;
+};
+
+export const LOOK_AHEAD = [
+  { id: 'next', label: 'Next chord' },
+  { id: 'two', label: '2 chords' },
+  { id: 'res', label: 'To the resolution' },
+  { id: 'all', label: 'Whole lick' },
+];
+
+// The chord changes after `fromTick`, merging repeats of the same chord.
+function upcoming(list, cur, fromTick) {
+  const out = [];
+  let prev = cur;
+  for (const c of list) {
+    if (c.tick < fromTick) continue;
+    if (c.chord.root === prev.root && c.chord.quality === prev.quality) continue;
+    out.push(c);
+    prev = c.chord;
+  }
+  return out;
+}
+
+// Where does the progression resolve? A maj7 chord, or a minor chord reached
+// from its V7 (a fifth above). Returns how many changes to go through.
+function resolutionCount(cur, changes) {
+  let prev = cur;
+  for (let k = 0; k < changes.length; k++) {
+    const c = changes[k].chord;
+    if (c.quality === 'maj7') return k + 1;
+    if (c.quality === 'm7' && prev.quality === '7' && pc(rootPc(prev.root) - rootPc(c.root)) === 7) return k + 1;
+    prev = c;
+  }
+  return changes.length;
+}
+
+const KIND_WORDS = { run: 'scale run', fix: 'scale run + chromatic', approach: 'chromatic approach', enclosure: 'enclosure' };
+
 /**
- * Ways to continue a line from the selected note into the next chord.
- * Returns null when there is nothing useful to say.
+ * Ways to continue a line from the selected note. `ahead` is one of
+ * LOOK_AHEAD's ids. Returns null when there is nothing useful to say.
  */
-export function coach(phrase, m, i) {
+export function coach(phrase, m, i, ahead = 'next') {
   const list = chordList(phrase);
   if (!list.length) return null;
   const chordAt = chordAtFn(list);
@@ -233,126 +354,119 @@ export function coach(phrase, m, i) {
   if (!cur) return null;
   const end = a.tick + a.len;
   const total = phrase.measures.length * MEASURE_TICKS;
-
-  // The next chord change at or after the end of this note.
-  let next = list.find((c) => c.tick >= end && c.tick > a.tick);
-  let changeTick = next ? next.tick : null;
-  if (!next && phrase.loop) { next = list[0]; changeTick = total + list[0].tick; }
-  // Same chord again counts as no change.
-  if (next && next.chord.root === cur.root && next.chord.quality === cur.quality) next = null;
   const key = phrase.keySig;
-  const flatsKey = isFlatKey(key);
-  const spellCur = (x) => spellInChord(x, cur, key);
   const here = deg(a.midi, cur);
   const prevMidi = k > 0 ? A[k - 1].midi : null;
-  const dir = prevMidi !== null && prevMidi < a.midi ? 1 : -1; // keep going the way the line moves
+  const dir = prevMidi !== null && prevMidi < a.midi ? 1 : -1;
+  const scaleName = `${noteName(spellInChord(rootPc(cur.root) + 60, cur, key))} ${scaleOf(cur).name}`;
   const out = {
     note: { name: noteName(a.n), degree: here.label, chord: cur, slot: slotName(a.tick) },
-    scaleName: `${noteName(spellInChord(rootPc(cur.root) + 60, cur, key))} ${scaleOf(cur).name}`,
-    dir,
-    insertAfter: a.last,
-    options: [],
+    scaleName, dir, insertAfter: a.last, options: [], ahead,
   };
-  if (!next) {
-    out.noChange = true;
+
+  let changes = upcoming(list, cur, end);
+  if (!changes.length && phrase.loop && list[0] && !(list[0].chord.root === cur.root && list[0].chord.quality === cur.quality)) {
+    changes = [{ chord: list[0].chord, tick: total + list[0].tick }];
+  }
+  if (!changes.length) { out.noChange = true; return out; }
+
+  // ---- Next chord: every way in, explained.
+  if (ahead === 'next') {
+    const next = changes[0];
+    const slots = Math.floor((next.tick - end) / EIGHTH);
+    out.next = { chord: next.chord, slots, slot: slotName(next.tick) };
+    const nameNext = (x) => noteName(spellInChord(x, next.chord, key));
+    for (const o of segment(a.midi, dir, cur, next.chord, slots, end, key)) {
+      const way = o.dir < 0 ? 'down' : 'up';
+      const L = o.land;
+      let title;
+      let why;
+      if (o.kind === 'run') {
+        title = `Keep going ${way} the ${scaleName} scale`;
+        why = L.strong
+          ? `Lands on ${noteName(L)}, the ${L.degree} of the new chord, right on the beat. ${L.guide ? 'A guide tone: a strong arrival.' : 'A chord tone: a solid arrival.'}`
+          : `Lands on ${noteName(L)}, the ${L.degree} of the new chord: not a chord tone, so the arrival sounds weak.${slots >= 2 ? ' See the chromatic fix.' : ''}`;
+      } else if (o.kind === 'fix') {
+        title = `Going ${way}: add one chromatic passing note`;
+        why = `The extra ${o.detail.chrom} between ${o.detail.between[0]} and ${o.detail.between[1]} delays the run by an 8th, so ${noteName(L)} (the ${L.degree}) falls on the beat instead. That's when to use a chromatic: to put a chord tone on the beat.`;
+      } else if (o.kind === 'approach') {
+        title = `Chromatic approach into the ${L.degree} (${nameNext(L.midi)})`;
+        why = `Run the scale, then step into ${noteName(L)} from a half step ${o.detail.side} on the "and" just before the change, so the guide tone lands right on the beat.`;
+      } else {
+        title = `Enclose the ${L.degree} (${nameNext(L.midi)})`;
+        why = `Circle the target: the scale note above (${o.detail.above}), the half step below (${o.detail.below}), then ${noteName(L)} on the beat. A classic bebop way into a new chord.`;
+      }
+      out.options.push({ title, why, notes: o.notes, land: L });
+    }
     return out;
   }
-  const slots = Math.floor((changeTick - end) / EIGHTH);
-  out.next = { chord: next.chord, slots, slot: slotName(changeTick) };
 
-  const inRange = (xs) => xs.every((x) => x >= LOW && x <= HIGH);
-  const describe = (land) => {
-    const d = deg(land, next.chord);
-    return { degree: d.label, strong: d.chordTone, guide: GUIDE.has(d.label) };
-  };
-  const nameNext = (x) => noteName(spellInChord(x, next.chord, key));
-  const mk = (title, why, mids, spellers, land) => ({
-    title,
-    why,
-    notes: mids.map((x, j) => ({ midi: x, ...spellers[j](x) })),
-    land: { midi: land, ...spellInChord(land, next.chord, key), ...describe(land) },
-  });
-  const pathFor = (d) => {
-    const p = [a.midi];
-    for (let s = 0; s < slots + 3; s++) p.push(scaleStep(p[p.length - 1], cur, d));
-    return p;
-  };
+  // ---- Further ahead: whole lines through several changes.
+  const count = ahead === 'two' ? Math.min(2, changes.length) : ahead === 'res' ? resolutionCount(cur, changes) : changes.length;
+  const route = changes.slice(0, count);
+  out.route = route.map((c) => ({ chord: c.chord, slot: slotName(c.tick) }));
+  out.resolution = ahead === 'res';
 
-  // 1–2. Scale runs, first the way the line is moving, then the other way:
-  // where does a plain run land, and can one chromatic passing note fix it?
-  for (const d of [dir, -dir]) {
-    const path = pathFor(d);
-    const run = path.slice(1, slots + 1);
-    const landRun = path[slots + 1];
-    const plain = describe(landRun);
-    if (!inRange([...run, landRun])) continue;
-    const way = d < 0 ? 'down' : 'up';
-    out.options.push(mk(
-      `Keep going ${way} the ${out.scaleName} scale`,
-      plain.strong
-        ? `Lands on ${nameNext(landRun)}, the ${plain.degree} of the new chord, right on the beat. ${plain.guide ? 'A guide tone: a strong arrival.' : 'A chord tone: a solid arrival.'}`
-        : `Lands on ${nameNext(landRun)}, the ${plain.degree} of the new chord: not a chord tone, so the arrival sounds weak.${slots >= 2 ? ' See the chromatic fix.' : ''}`,
-      run, run.map(() => spellCur), landRun));
-    if (plain.strong || slots < 2) continue;
-    // Put the chromatic note in a whole-step gap, on an off-beat 8th (the bebop rule).
-    for (let j = slots - 1; j >= 1; j--) {
-      const gap = path[j + 1] - path[j];
-      const slotTick = end + j * EIGHTH;
-      if (Math.abs(gap) !== 2 || slotTick % BEAT === 0) continue;
-      const chrom = path[j] + Math.sign(gap);
-      const mids = [...path.slice(1, j + 1), chrom, ...path.slice(j + 1, slots)];
-      const land = path[slots];
-      if (!describe(land).strong || !inRange([...mids, land])) continue;
-      const flat = d < 0 || flatsKey;
-      const spellers = mids.map((x, idx) => (idx === j ? () => spellMidi(x, flat) : spellCur));
-      out.options.push(mk(
-        `Going ${way}: add one chromatic passing note`,
-        `The extra ${noteName(spellMidi(chrom, flat))} between ${noteName(spellCur(path[j]))} and ${noteName(spellCur(path[j + 1]))} delays the run by an 8th, so ${nameNext(land)} (the ${describe(land).degree}) falls on the beat instead. That's when to use a chromatic: to put a chord tone on the beat.`,
-        mids, spellers, land));
-      break;
-    }
+  const RECIPES = [
+    {
+      title: 'Guide tones all the way',
+      intro: 'Lands on a 3rd or 7th at every change, the smoothest way the line allows.',
+      pick: (os, from) => best(os.filter((o) => o.land.guide), from, ['fix', 'run', 'approach', 'enclosure'])
+        || best(os.filter((o) => o.land.strong), from, ['fix', 'run', 'approach', 'enclosure']),
+    },
+    {
+      title: 'Scale runs, chromatic only where needed',
+      intro: 'Stays in each chord\'s scale and adds a chromatic passing note only when a landing would otherwise be weak.',
+      pick: (os, from) => best(os.filter((o) => (o.kind === 'run' || o.kind === 'fix') && o.land.strong), from, ['run', 'fix'])
+        || best(os.filter((o) => o.land.strong), from, ['approach', 'enclosure']),
+    },
+    {
+      title: 'Enclose every change',
+      intro: 'Circles the 3rd or 7th of each new chord (above, half step below, then the target).',
+      pick: (os, from) => best(os, from, ['enclosure']) || best(os.filter((o) => o.land.strong), from, ['approach', 'fix', 'run']),
+    },
+  ];
+  // The option of the preferred kinds with the smallest leap.
+  function best(os, from, kinds) {
+    const c = os.filter((o) => kinds.includes(o.kind));
+    if (!c.length) return null;
+    c.sort((p, q) => kinds.indexOf(p.kind) - kinds.indexOf(q.kind) || leap(from, p.mids, p.land.midi) - leap(from, q.mids, q.land.midi));
+    return c[0];
   }
-  const path = pathFor(dir);
 
-  // Guide-tone targets of the next chord, nearest to where the line is heading.
-  const near = path[Math.min(slots + 1, path.length - 1)];
-  const targets = [];
-  const nroot = rootPc(next.chord.root);
-  for (let x = LOW + 2; x <= HIGH - 2; x++) {
-    const d = deg(x, next.chord);
-    if (GUIDE.has(d.label)) targets.push(x);
-  }
-  targets.sort((p, q) => Math.abs(p - near) - Math.abs(q - near));
-  const target = targets[0];
-  if (target !== undefined) {
-    const tName = nameNext(target);
-    const tDeg = deg(target, next.chord).label;
-    const tNote = spellInChord(target, next.chord, key);
-    // 3. Chromatic approach on the last 8th before the change.
-    if (slots >= 1) {
-      const lead = path.slice(1, slots);
-      const from = lead.length ? lead[lead.length - 1] : a.midi;
-      const appr = from > target ? target + 1 : target - 1;
-      const mids = [...lead, appr];
-      if (inRange([...mids, target])) {
-        out.options.push(mk(
-          `Chromatic approach into the ${tDeg} (${tName})`,
-          `Run the scale, then step into ${tName} from a half step ${appr > target ? 'above' : 'below'} on the "and" just before the change, so the guide tone lands right on the beat.`,
-          mids, [...lead.map(() => spellCur), () => spellNeighbour(appr, tNote)], target));
-      }
-    }
-    // 4. Enclosure: above, below, then the target.
-    if (slots >= 2) {
-      const lead = path.slice(1, slots - 1);
-      const above = scaleStep(target, next.chord, 1);
-      const below = target - 1;
-      const mids = [...lead, above, below];
-      if (inRange([...mids, target])) {
-        out.options.push(mk(
-          `Enclose the ${tDeg} (${tName})`,
-          `Circle the target: the scale note above (${nameNext(above)}), the half step below (${noteName(spellNeighbour(below, tNote))}), then ${tName} on the beat. A classic bebop way into a new chord.`,
-          mids, [...lead.map(() => spellCur), () => spellInChord(above, next.chord, key), () => spellNeighbour(below, tNote)], target));
-      }
+  const seen = new Set();
+  for (const r of RECIPES) {
+    let pos = a.midi;
+    let d = dir;
+    let chord = cur;
+    let t = end;
+    const notes = [];
+    const steps = [];
+    let ok = true;
+    route.forEach((c, idx) => {
+      if (!ok) return;
+      const slots = Math.max(0, Math.floor((c.tick - t) / EIGHTH));
+      const os = segment(pos, d, chord, c.chord, slots, t, key);
+      const o = r.pick(os, pos) || best(os.filter((x) => x.land.strong), pos, ['run', 'fix', 'approach', 'enclosure']) || os[0];
+      if (!o) { ok = false; return; }
+      notes.push(...o.notes);
+      const last = idx === route.length - 1;
+      if (!last) notes.push(o.land);
+      steps.push(`${noteName(o.land)} (${o.land.degree} of ${chordText(c.chord)}) by ${KIND_WORDS[o.kind]}`);
+      d = o.land.midi >= (o.mids.length ? o.mids[o.mids.length - 1] : pos) ? 1 : -1;
+      if (o.land.midi > 79) d = -1; // above G5: turn down
+      else if (o.land.midi < 62) d = 1; // below D4: turn up
+      pos = o.land.midi;
+      chord = c.chord;
+      t = c.tick + EIGHTH; // the landing note takes an 8th
+      if (last) out.options.push({ title: r.title, why: r.intro, steps, notes, land: o.land });
+    });
+    // Drop a line identical to one already shown.
+    const opt = out.options[out.options.length - 1];
+    if (ok && opt && opt.title === r.title) {
+      const sig = [...opt.notes, opt.land].map((n) => n.midi).join(',');
+      if (seen.has(sig)) out.options.pop();
+      else seen.add(sig);
     }
   }
   return out;

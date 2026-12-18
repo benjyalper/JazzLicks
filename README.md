@@ -32,6 +32,13 @@ While **writing** with Analyse on, select a note and the **What next?** coach sh
 
 Each has **▶ Hear** and **Insert**.
 
+The coach's **Look ahead** switch sets how far it plans: **Next chord**, **2 chords**, **To the resolution** (the next maj7, or a minor chord reached from its V7) or the **Whole lick**. Beyond the next chord it builds complete lines that land on a chord tone at every change, in contrasting styles:
+- **Guide tones all the way:** the nearest 3rd or 7th each time.
+- **Scale runs, chromatic only where needed.**
+- **Enclose every change.**
+
+Each line lists its landings step by step.
+
 ## Recording yourself (Minus 1)
 
 Each **Minus 1** track has a **● Rec** button. It asks for the microphone, plays a bar of count-in and then loops the track while recording you; press **■ Stop** when you're done. The take appears under the track: listen to it, balance **Track** and **You**, fine-tune the **Timing**, and **Download MP3** (or WAV). Press **⏱** once per device to calibrate: clap (or play a short note) on 10 clicks, and the app measures the delay between the sound leaving the device and your playing coming back in, then lines every take up by it. The track is recorded straight from the app, so use headphones and the microphone only hears you. Takes aren't stored in the app, so download the ones you want to keep. The MP3 encoder is [lamejs](https://github.com/zhuker/lamejs) (LGPL, in `lib/`).

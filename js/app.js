@@ -9,7 +9,7 @@ import { openMic, startCapture, mixTake, encodeWav, encodeMp3, calibrate, stored
 import { STYLES } from './backing.js';
 import { initSync, notifyChange, connect, disconnect, syncNow, syncInfo } from './sync.js';
 import { seedCats, seedCatsNotes, seedOriginals } from './seed.js';
-import { analysePhrase, coach, ROLES, noteName } from './analyse.js';
+import { analysePhrase, coach, ROLES, noteName, LOOK_AHEAD } from './analyse.js';
 
 const STORAGE_KEY = 'jazzlicks.v1';
 const MAX_MEASURES = 8;
@@ -841,16 +841,25 @@ function renderCoach(ref, p, isEditing) {
     ref.coachEl.replaceChildren(isEditing && p.analyse ? h('p', { class: 'coach-hint' }, '💡 Select a note to see ways to continue the line into the next chord.') : '');
     return;
   }
+  let ahead = 'next';
+  try { ahead = localStorage.getItem(AHEAD_KEY) || 'next'; } catch (e) { /* ignore */ }
+  if (!LOOK_AHEAD.some((x) => x.id === ahead)) ahead = 'next';
   let c = null;
-  try { c = coach(p, state.sel.m, state.sel.i); } catch (e) { console.error(e); }
+  try { c = coach(p, state.sel.m, state.sel.i, ahead); } catch (e) { console.error(e); }
   if (!c) return ref.coachEl.replaceChildren();
   const chordName = (ch) => chordText(ch);
+  const aheadSeg = h('div', { class: 'seg seg-small coach-ahead', role: 'group', 'aria-label': 'Look ahead' },
+    ...LOOK_AHEAD.map((x) => h('button', {
+      class: x.id === ahead ? 'on' : '',
+      onclick: () => { try { localStorage.setItem(AHEAD_KEY, x.id); } catch (e) { /* ignore */ } renderCoach(ref, p, isEditing); },
+    }, x.label)));
+  let plan;
+  if (c.noChange) plan = `No chord change ahead: keep the line in ${c.scaleName} and aim chord tones at the beats.`;
+  else if (c.next) plan = `${chordName(c.next.chord)} arrives at ${c.next.slot}: ${c.next.slots === 0 ? 'right after this note' : `${c.next.slots} eighth${c.next.slots === 1 ? '' : 's'} to fill`}.`;
+  else plan = `Whole lines through ${c.route.map((r) => chordName(r.chord)).join(' → ')}${c.resolution ? ' (the resolution)' : ''}, landing on a chord tone at every change.`;
   const head = h('div', { class: 'coach-head' },
-    h('b', {}, 'What next? '),
-    `After ${c.note.name} (the ${c.note.degree} of ${chordName(c.note.chord)}), ${c.note.slot}. `,
-    c.noChange
-      ? `No chord change ahead: keep the line in ${c.scaleName} and aim chord tones at the beats.`
-      : `${chordName(c.next.chord)} arrives at ${c.next.slot}: ${c.next.slots === 0 ? 'right after this note' : `${c.next.slots} eighth${c.next.slots === 1 ? '' : 's'} to fill`}.`);
+    h('div', { class: 'coach-top' }, h('b', {}, 'What next?'), h('span', { class: 'muted' }, 'Look ahead:'), aheadSeg),
+    h('div', {}, `After ${c.note.name} (the ${c.note.degree} of ${chordName(c.note.chord)}), ${c.note.slot}. `, plan));
   const cards = c.options.map((o) => {
     const seq = h('div', { class: 'coach-seq' },
       ...o.notes.map((n) => h('span', { class: 'cn' }, noteName(n))),
@@ -860,6 +869,7 @@ function renderCoach(ref, p, isEditing) {
       h('div', { class: 'coach-title' }, o.title),
       seq,
       h('p', { class: 'coach-why' }, o.why),
+      o.steps ? h('ol', { class: 'coach-steps' }, ...o.steps.map((st) => h('li', {}, st))) : null,
       h('div', { class: 'coach-btns' },
         h('button', { class: 'btn', onclick: () => hearLine(p, [sel, ...o.notes, o.land]) }, '▶ Hear'),
         h('button', { class: 'btn primary', onclick: () => insertLine(p, c.insertAfter, o) }, 'Insert')));
@@ -867,6 +877,7 @@ function renderCoach(ref, p, isEditing) {
   ref.coachEl.replaceChildren(h('div', { class: 'coach' }, head, cards.length ? h('div', { class: 'coach-opts' }, ...cards) : null));
 }
 
+const AHEAD_KEY = 'jazzlicks.coachAhead';
 let hearTimers = [];
 function hearLine(p, notes) {
   hearTimers.forEach(clearTimeout);
