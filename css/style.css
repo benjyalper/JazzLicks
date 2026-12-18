@@ -591,3 +591,31 @@ button:disabled { cursor: default; opacity: 0.35; }
 .take-sync { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .renew { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 12px; margin: 8px 0 4px; background: var(--paper); }
 .renew p { margin: 4px 0 8px; }
+
+/* Analyse: scorecard, colour key and the "What next?" coach */
+.analysis:empty, .coach-host:empty { display: none; }
+.analysis { margin-top: 8px; display: grid; gap: 6px; }
+.sc-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.sc-item { border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 13px; background: var(--paper); cursor: help; }
+.sc-item b { font-variant-numeric: tabular-nums; }
+.sc-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink-soft); }
+.sc-key { display: inline-flex; align-items: center; gap: 5px; }
+.sc-key i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.sc-key i.arrow { width: auto; height: auto; border-radius: 0; font-style: normal; color: #2b8a3e; font-weight: 700; }
+.ant-mark { font: 700 13px 'DM Sans', sans-serif; fill: #2b8a3e; }
+.coach-hint { margin: 6px 0 0; font-size: 13px; color: var(--ink-soft); }
+.coach { margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); padding: 10px 12px; }
+.coach-head { font-size: 14px; }
+.coach-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; margin-top: 8px; }
+.coach-opt { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; align-content: start; }
+.coach-title { font-weight: 600; font-size: 14px; }
+.coach-seq { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.cn { border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 13px; background: var(--paper); }
+.cn-arrow { color: var(--ink-soft); }
+.cn.land { font-weight: 700; }
+.cn.land.strong { border-color: #2b8a3e; color: #2b8a3e; }
+.cn.land.weak { border-color: #e67700; color: #e67700; }
+.cn small { font-weight: 600; opacity: 0.8; }
+.coach-why { margin: 0; font-size: 12.5px; color: var(--ink-soft); }
+.coach-btns { display: flex; gap: 6px; }
+.coach-btns .btn { padding: 4px 10px; font-size: 13px; }

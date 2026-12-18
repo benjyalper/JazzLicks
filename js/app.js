@@ -1,5 +1,5 @@
 import {
-  KEY_SIGS, DURATIONS, TRIPLET_DURATIONS, DUR_TICKS, MEASURE_TICKS, transposeMeasures, CHORD_QUALITIES, CHORD_ROOTS,
+  KEY_SIGS, DURATIONS, TRIPLET_DURATIONS, DUR_TICKS, MEASURE_TICKS, transposeMeasures, CHORD_QUALITIES, CHORD_ROOTS, chordText,
   keyAlter, isFlatKey, fromDiatonic, diatonicIndex, MIN_DIATONIC, MAX_DIATONIC,
   noteTicks, measureTicks, midi, prettyRoot, pitchLabel, STEPS, spellMidi,
 } from './music.js';
@@ -9,6 +9,7 @@ import { openMic, startCapture, mixTake, encodeWav, encodeMp3, calibrate, stored
 import { STYLES } from './backing.js';
 import { initSync, notifyChange, connect, disconnect, syncNow, syncInfo } from './sync.js';
 import { seedCats, seedCatsNotes, seedOriginals } from './seed.js';
+import { analysePhrase, coach, ROLES, noteName } from './analyse.js';
 
 const STORAGE_KEY = 'jazzlicks.v1';
 const MAX_MEASURES = 8;
@@ -627,7 +628,12 @@ function buildCard(p) {
         h('input', {
           type: 'checkbox', checked: p.degrees !== false,
           onchange: (e) => { p.degrees = e.target.checked; save(); drawStave(p.id); },
-        }), 'Degrees')));
+        }), 'Degrees'),
+      h('label', { class: 'check', title: 'Colour each note by what it does, with a scorecard; while writing, a "What next?" coach' },
+        h('input', {
+          type: 'checkbox', checked: !!p.analyse,
+          onchange: (e) => { p.analyse = e.target.checked; save(); drawStave(p.id); },
+        }), 'Analyse')));
 
   const host = h('div', { class: 'stave-host' + (isEditing ? ' editing' : '') + (isEditing && state.mode === 'select' ? ' select-mode' : '') });
   const notes = h('textarea', {
@@ -645,11 +651,15 @@ function buildCard(p) {
   const recBtn = canRecord ? h('button', { class: 'rec-btn', title: 'Record yourself playing along', onclick: () => toggleRecord(p.id) }, '● Rec') : null;
   const calBtn = canRecord ? h('button', { class: 'cal-btn', title: 'Calibrate: measure this device\'s microphone delay so your playing lines up with the track', 'aria-label': 'Calibrate recording timing', onclick: () => runCalibration(p.id) }, '⏱') : null;
   const takeHost = canRecord ? h('div', { class: 'take-host' }) : null;
+  const analysisEl = h('div', { class: 'analysis' });
+  const coachEl = h('div', { class: 'coach-host' });
   const card = h('article', { class: 'lick' + (isEditing ? ' is-editing' : ''), 'data-id': p.id },
     h('header', { class: 'lick-head' }, playBtn, title, passBadge, recBtn, calBtn, editBtn, menu),
     settings,
     isEditing ? buildToolbar(p) : null,
+    analysisEl,
     host,
+    coachEl,
     isEditing ? h('p', { class: 'hint' }, hintText()) : null,
     takeHost,
     notes);
@@ -657,7 +667,7 @@ function buildCard(p) {
   if (isEditing) attachStaveEvents(p, host);
   else host.addEventListener('dblclick', () => setEditing(p.id));
 
-  Object.assign(ref, { el: card, host, playBtn, passBadge, recBtn, takeHost, layout: null, override: null });
+  Object.assign(ref, { el: card, host, playBtn, passBadge, recBtn, takeHost, analysisEl, coachEl, layout: null, override: null });
   cards.set(p.id, ref);
   if (canRecord) queueMicrotask(() => { updateRecUI(p.id); if (takes.has(p.id)) renderTake(p.id); });
   return card;
@@ -777,12 +787,15 @@ function drawStave(id) {
   const p = byId(id);
   if (!ref || !p) return;
   const isEditing = state.editingId === id;
+  let analysis = null;
+  try { analysis = p.analyse ? analysePhrase(ref.override || p) : null; } catch (e) { console.error(e); }
   try {
     ref.layout = renderPhrase(ref.host, ref.override || p, {
       width: ref.host.clientWidth,
       editing: isEditing,
       degrees: p.degrees !== false,
       selected: isEditing ? selectedSet() : null,
+      analysis,
     });
   } catch (e) {
     console.error(e);
@@ -795,6 +808,80 @@ function drawStave(id) {
     ref.layout && ref.layout.svg.appendChild(ghost);
     if (ref.layout && state.mode === 'select' && state.area && !ref.override) drawSelArea(ref.layout, p);
   }
+  renderScorecard(ref, analysis);
+  renderCoach(ref, p, isEditing);
+}
+
+// ---------------------------------------------------------------- analyse: scorecard & coach
+
+function renderScorecard(ref, analysis) {
+  if (!ref.analysisEl) return;
+  if (!analysis) return ref.analysisEl.replaceChildren();
+  const s = analysis.stats;
+  const item = (label, value, title) => h('span', { class: 'sc-item', title }, h('b', {}, value), ` ${label}`);
+  const tens = Object.entries(s.tensions).map(([k, v]) => (v > 1 ? `${k}×${v}` : k)).join(' ');
+  ref.analysisEl.replaceChildren(
+    h('div', { class: 'sc-row' },
+      s.beatPct === null ? null : item('chord tones on the beat', `${s.beatPct}%`, 'Of the notes struck on beats 1–4, how many are 1, 3, 5 or 7 of the chord. Bebop lines are usually high.'),
+      item(s.approaches === 1 ? 'chromatic approach' : 'chromatic approaches', s.approaches, 'A half step into a chord tone'),
+      item(s.enclosures === 1 ? 'enclosure' : 'enclosures', s.enclosures, 'Notes above and below a chord tone, then the chord tone'),
+      s.guide.total ? item('chord changes reached by a guide tone (3rd/7th) by step', `${s.guide.ok}/${s.guide.total}`, 'At each chord change, does the 3rd or 7th of the new chord arrive by a step?') : null,
+      s.anticipations ? item(s.anticipations === 1 ? 'anticipation' : 'anticipations', s.anticipations, 'A note of the next chord played an 8th early and held over the change (→)') : null,
+      tens ? item('on dominants', tens, 'Tension notes played over 7 chords') : null,
+      s.starts ? item('phrases start off the beat', `${s.offStarts}/${s.starts}`, 'Jazz phrases often begin on an "and"') : null),
+    h('div', { class: 'sc-legend' },
+      ...Object.values(ROLES).map((r) => h('span', { class: 'sc-key' }, h('i', { style: `background:${r.color}` }), r.label)),
+      h('span', { class: 'sc-key' }, h('i', { class: 'arrow' }, '→'), 'Anticipation')));
+}
+
+function renderCoach(ref, p, isEditing) {
+  if (!ref.coachEl) return;
+  const sel = isEditing && p.analyse && state.mode === 'write' && state.sel && !state.selEnd && !ref.override ? selectedNote() : null;
+  if (!sel || sel.rest) {
+    ref.coachEl.replaceChildren(isEditing && p.analyse ? h('p', { class: 'coach-hint' }, '💡 Select a note to see ways to continue the line into the next chord.') : '');
+    return;
+  }
+  let c = null;
+  try { c = coach(p, state.sel.m, state.sel.i); } catch (e) { console.error(e); }
+  if (!c) return ref.coachEl.replaceChildren();
+  const chordName = (ch) => chordText(ch);
+  const head = h('div', { class: 'coach-head' },
+    h('b', {}, 'What next? '),
+    `After ${c.note.name} (the ${c.note.degree} of ${chordName(c.note.chord)}), ${c.note.slot}. `,
+    c.noChange
+      ? `No chord change ahead: keep the line in ${c.scaleName} and aim chord tones at the beats.`
+      : `${chordName(c.next.chord)} arrives at ${c.next.slot}: ${c.next.slots === 0 ? 'right after this note' : `${c.next.slots} eighth${c.next.slots === 1 ? '' : 's'} to fill`}.`);
+  const cards = c.options.map((o) => {
+    const seq = h('div', { class: 'coach-seq' },
+      ...o.notes.map((n) => h('span', { class: 'cn' }, noteName(n))),
+      h('span', { class: 'cn-arrow' }, '→'),
+      h('span', { class: 'cn land' + (o.land.strong ? ' strong' : ' weak') }, `${noteName(o.land)} `, h('small', {}, o.land.degree)));
+    return h('div', { class: 'coach-opt' },
+      h('div', { class: 'coach-title' }, o.title),
+      seq,
+      h('p', { class: 'coach-why' }, o.why),
+      h('div', { class: 'coach-btns' },
+        h('button', { class: 'btn', onclick: () => hearLine(p, [sel, ...o.notes, o.land]) }, '▶ Hear'),
+        h('button', { class: 'btn primary', onclick: () => insertLine(p, c.insertAfter, o) }, 'Insert')));
+  });
+  ref.coachEl.replaceChildren(h('div', { class: 'coach' }, head, cards.length ? h('div', { class: 'coach-opts' }, ...cards) : null));
+}
+
+let hearTimers = [];
+function hearLine(p, notes) {
+  hearTimers.forEach(clearTimeout);
+  const gap = (60 / (p.tempo || 160)) / 2 * 1000;
+  hearTimers = notes.map((n, k) => setTimeout(() => previewNote(midi(n), p.instrument), k * gap));
+}
+
+// Write the suggested 8ths (and the landing note) after the selected note.
+function insertLine(p, after, option) {
+  const mk = (n) => ({ rest: false, step: n.step, alter: n.alter, oct: n.oct, dur: '8', dots: 0, tie: false });
+  const notes = [...option.notes.map(mk), mk(option.land)];
+  if (!withOverflow(p, () => p.measures[after.m].notes.splice(after.i + 1, 0, ...notes))) return;
+  selectNote(p, notes[notes.length - 1]);
+  audition(p, notes[notes.length - 1]);
+  changed(p);
 }
 
 // ---------------------------------------------------------------- select mode: highlight

@@ -18,6 +18,20 @@ Write short jazz phrases (1–8 bars) on a treble staff, add chord symbols, and 
 - A text box under each lick for your notes
 - Licks are saved in the browser, and **Sync** keeps them the same on all your devices (via a private GitHub gist). Export / Import makes backup files
 
+## Analyse and "What next?"
+
+Tick **Analyse** on any lick to see what each note is doing:
+- **Colours:** green = chord tone on the beat, light green = chord tone off the beat, orange = chromatic approach, pink = enclosure, grey = passing note, violet = tension. A **→** marks an anticipation (the next chord's note played an 8th early).
+- **Scorecard:** chord tones on the beat (%), chromatic approaches, enclosures, chord changes reached by a guide tone (3rd/7th) by step, anticipations, tensions on dominants, and phrases starting off the beat.
+
+While **writing** with Analyse on, select a note and the **What next?** coach shows how many 8ths are left before the next chord and ways to get there:
+- the scale run up and down (and whether it lands on a chord tone);
+- where one chromatic passing note fixes a weak landing;
+- a chromatic approach into the next chord's 3rd or 7th;
+- an enclosure of that note.
+
+Each has **▶ Hear** and **Insert**.
+
 ## Recording yourself (Minus 1)
 
 Each **Minus 1** track has a **● Rec** button. It asks for the microphone, plays a bar of count-in and then loops the track while recording you; press **■ Stop** when you're done. The take appears under the track: listen to it, balance **Track** and **You**, fine-tune the **Timing**, and **Download MP3** (or WAV). Press **⏱** once per device to calibrate: clap (or play a short note) on 10 clicks, and the app measures the delay between the sound leaving the device and your playing coming back in, then lines every take up by it. The track is recorded straight from the app, so use headphones and the microphone only hears you. Takes aren't stored in the app, so download the ones you want to keep. The MP3 encoder is [lamejs](https://github.com/zhuker/lamejs) (LGPL, in `lib/`).

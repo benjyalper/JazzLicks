@@ -4,6 +4,7 @@ import {
   diatonicIndex, MIN_DIATONIC, MAX_DIATONIC, midi, chordDegree,
 } from './music.js';
 import { chordList } from './backing.js';
+import { ROLES } from './analyse.js';
 
 const VF = Vex.Flow;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -119,6 +120,8 @@ function buildBar(phrase, measure, m, opts) {
   const sns = items.map((it) => {
     const sn = makeStaveNote(it.note);
     if ((it.pad || it.note.hold) && opts.editing) sn.setStyle(PADDED);
+    const roleOf = !it.pad && opts.analysis ? opts.analysis.roles.get(`${m}:${it.i}`) : null;
+    if (roleOf) sn.setStyle({ fillStyle: ROLES[roleOf].color, strokeStyle: ROLES[roleOf].color });
     if (!it.pad && opts.selected && opts.selected.has(`${m}:${it.i}`)) sn.setStyle(SELECTED);
     it.sn = sn;
     it.tick = tick;
@@ -271,6 +274,7 @@ export function renderPhrase(host, phrase, opts = {}) {
   const totalH = cursor;
 
   drawTies(ctx, real);
+  if (opts.analysis) drawAnticipations(svg, layout, opts.analysis);
   drawChords(svg, phrase, layout, opts);
   fitToContent(svg, layout, totalH, pixelWidth, scale);
   return layout;
@@ -329,6 +333,23 @@ function drawDegrees(group, lineMeasures, real, chords) {
       if (row === 1) t.setAttribute('y', below + 14);
       rowRight[row] = x + w / 2;
     }
+  }
+}
+
+// A small arrow above notes that anticipate the next chord.
+function drawAnticipations(svg, layout, analysis) {
+  for (const key of analysis.anticipations) {
+    const [m, i] = key.split(':').map(Number);
+    const info = layout.notes.find((nt) => nt.m === m && nt.i === i);
+    if (!info) continue;
+    const y = Math.min(...info.sn.getYs()) - 16;
+    const t = document.createElementNS(SVG_NS, 'text');
+    t.setAttribute('x', info.x);
+    t.setAttribute('y', y);
+    t.setAttribute('text-anchor', 'middle');
+    t.setAttribute('class', 'ant-mark');
+    t.textContent = '→';
+    svg.appendChild(t);
   }
 }
 
