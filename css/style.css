@@ -630,3 +630,15 @@ button:disabled { cursor: default; opacity: 0.35; }
 .gen-num { width: 48px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: var(--card); }
 .gen-line { display: grid; gap: 6px; }
 @media (max-width: 600px) { .gen-ctl > span:first-child { width: 100%; } }
+.cn.rest { color: var(--ink-soft); border-style: dashed; }
+.cn.s16 { font-size: 11px; padding: 0 4px; }
+.cn.trip { border-bottom-width: 3px; }
+.cn sup { font-size: 9px; margin-left: 1px; }
+.cn .tie { margin-left: 2px; font-weight: 700; }
+.switch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; margin-right: 10px; }
+.switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+.switch .slider { width: 32px; height: 18px; border-radius: 999px; background: var(--line); position: relative; transition: background 0.15s; flex: none; }
+.switch .slider::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.2); transition: transform 0.15s; }
+.switch input:checked + .slider { background: var(--ink); }
+.switch input:checked + .slider::after { transform: translateX(14px); }
+.switch input:focus-visible + .slider { outline: 2px solid var(--accent); outline-offset: 2px; }

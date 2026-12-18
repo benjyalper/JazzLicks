@@ -47,6 +47,13 @@ Under the coach, the **🎷 Bebop line generator** writes a line from the select
 - **Chromatic:** how often a chromatic passing note fills a whole-step gap on an off-beat (low, medium or high).
 - **Into changes:** chromatic approach, enclosure, a mix, or plain.
 
+Three on/off switches add the rest of the bebop accent:
+- **Breaks:** rests that end a phrase; the next phrase usually comes in on an "and".
+- **Leaps:** now and then a jump of a 6th to an octave to a chord tone, at a turn or after a break, answered by turning back.
+- **Rhythm:** triplet turns on the beat, 16th pairs, quarter notes on chord tones, and anticipated landings (struck on the "and" before the change and tied over).
+
+The landings stay on the changes whatever the rhythm.
+
 **🎲 New line** gives another variation; **▶ Hear** and **Insert** as in the coach.
 
 The coach and generator treat a lick as a cycle: from the last bar, lines lead back to bar 1's chord. If the lick starts on a chord tone, they land on that exact first note, so Insert fills only to the end of the lick. **▶ Hear** swings the 8ths, like playback; Bossa licks stay straight.

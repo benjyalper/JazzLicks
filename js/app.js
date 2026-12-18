@@ -9,7 +9,7 @@ import { openMic, startCapture, mixTake, encodeWav, encodeMp3, calibrate, stored
 import { STYLES } from './backing.js';
 import { initSync, notifyChange, connect, disconnect, syncNow, syncInfo } from './sync.js';
 import { seedCats, seedCatsNotes, seedOriginals } from './seed.js';
-import { analysePhrase, coach, ROLES, noteName, LOOK_AHEAD, generateLine, GEN_DEFAULTS } from './analyse.js';
+import { analysePhrase, coach, ROLES, noteName, LOOK_AHEAD, generateLine, GEN_DEFAULTS, TICKS } from './analyse.js';
 
 const STORAGE_KEY = 'jazzlicks.v1';
 const MAX_MEASURES = 8;
@@ -896,6 +896,7 @@ const GEN_TAGS = {
   approach: { label: 'approach', color: '#e67700' },
   enclosure: { label: 'enclosure', color: '#d6336c' },
   target: { label: 'target', color: '#2b8a3e' },
+  leap: { label: 'leap', color: '#1c7ed6' },
 };
 
 function buildGenerator(ref, p, isEditing, ahead, sel) {
@@ -915,6 +916,9 @@ function buildGenerator(ref, p, isEditing, ahead, sel) {
     });
     return input;
   };
+  const toggle = (key, label, title) => h('label', { class: 'switch', title },
+    h('input', { type: 'checkbox', checked: !!S[key], onchange: (e) => { setGen({ [key]: e.target.checked }); rerender(); } }),
+    h('span', { class: 'slider' }), label);
   let line = null;
   try { line = generateLine(p, state.sel.m, state.sel.i, ahead, S, genSeed); } catch (e) { console.error(e); }
   const atT = h('input', { type: 'checkbox', checked: S.atTargets, onchange: (e) => { setGen({ atTargets: e.target.checked }); rerender(); } });
@@ -925,14 +929,25 @@ function buildGenerator(ref, p, isEditing, ahead, sel) {
       h('label', { class: 'check' }, atT, 'or at targets')),
     h('label', { class: 'gen-ctl' }, h('span', {}, 'Chromatic'), seg([['low', 'Low'], ['med', 'Medium'], ['high', 'High']], S.chrom, 'chrom')),
     h('label', { class: 'gen-ctl' }, h('span', {}, 'Into changes'),
-      seg([['approach', 'Approach'], ['enclosure', 'Enclosure'], ['mix', 'Mix'], ['plain', 'Plain']], S.into, 'into')));
+      seg([['approach', 'Approach'], ['enclosure', 'Enclosure'], ['mix', 'Mix'], ['plain', 'Plain']], S.into, 'into')),
+    h('div', { class: 'gen-ctl' }, h('span', {}, 'Add'),
+      toggle('breaks', 'Breaks', 'Rests that end a phrase; the next one often comes in on an "and"'),
+      toggle('leaps', 'Leaps', 'Now and then a jump of a 6th to an octave to a chord tone, answered by turning back'),
+      toggle('rhythm', 'Rhythm', 'Triplet turns, 16th pairs, quarter notes on chord tones, and anticipated landings')));
   const body = line
     ? h('div', { class: 'gen-line' },
       h('div', { class: 'coach-seq' },
-        ...line.notes.map((n) => h('span', { class: 'cn', style: `border-color:${GEN_TAGS[n.tag].color};color:${GEN_TAGS[n.tag].color}`, title: GEN_TAGS[n.tag].label }, noteName(n))),
+        ...line.notes.map((n) => (n.rest
+          ? h('span', { class: 'cn rest', title: n.dur === 'q' ? 'quarter rest' : '8th rest' }, n.dur === 'q' ? '𝄽' : '𝄾')
+          : h('span', {
+            class: `cn${n.trip ? ' trip' : ''}${n.dur === '16' ? ' s16' : ''}${n.dur === 'q' ? ' q' : ''}`,
+            style: `border-color:${GEN_TAGS[n.tag].color};color:${GEN_TAGS[n.tag].color}`,
+            title: `${GEN_TAGS[n.tag].label}${n.trip ? ', triplet' : n.dur === '16' ? ', 16th' : n.dur === 'q' ? ', quarter' : ''}${n.antic ? ', anticipation (tied over the change)' : ''}`,
+          }, noteName(n), n.trip ? h('sup', {}, '3') : null, n.dur === 'q' ? h('sup', {}, '♩') : null, n.tie ? h('span', { class: 'tie' }, '‿') : null))),
         h('span', { class: 'cn-arrow' }, '→'),
         h('span', { class: 'cn land strong' }, `${noteName(line.land)} `, h('small', {}, line.land.degree))),
-      h('div', { class: 'sc-legend' }, ...['arp', 'scale', 'chrom', 'enclosure'].map((t) => h('span', { class: 'sc-key' }, h('i', { style: `background:${GEN_TAGS[t].color}` }), GEN_TAGS[t].label))),
+      h('div', { class: 'sc-legend' }, ...['arp', 'scale', 'chrom', 'enclosure', 'leap'].map((t) => h('span', { class: 'sc-key' }, h('i', { style: `background:${GEN_TAGS[t].color}` }), GEN_TAGS[t].label)),
+        h('span', { class: 'sc-key' }, '𝄾 rest · ³ triplet · small = 16th · ♩ quarter · ‿ tied')),
       h('ol', { class: 'coach-steps' }, ...line.steps.map((st) => h('li', {}, st))))
     : h('p', { class: 'coach-why' }, 'No line possible from here.');
   return h('div', { class: 'gen' },
@@ -960,20 +975,32 @@ function hearLine(p, notes, at) {
     if (swing && tick % 24 === 12) frac = 2 / 3;
     return (b + frac) * beat;
   };
-  const ticks = notes.map((_, k) => (k === 0 ? at.tick : at.end + (k - 1) * 12));
-  const t0 = time(ticks[0]);
-  hearTimers = notes.map((n, k) => setTimeout(() => previewNote(midi(n), p.instrument), (time(ticks[k]) - t0) * 1000));
+  // Positions of the suggested notes (they start where the selected note ends).
+  const ticks = [at.tick];
+  let tk = at.end;
+  for (const n of notes.slice(1)) { ticks.push(tk); tk += TICKS(n); }
+  const busyBeats = new Set(); // beats with 16ths or triplets play straight
+  notes.forEach((n, k) => { if (k && (n.dur === '16' || n.trip)) busyBeats.add(Math.floor(ticks[k] / 24)); });
+  const time2 = (tick) => (busyBeats.has(Math.floor(tick / 24)) ? (tick / 24) * beat : time(tick));
+  const t0 = time2(ticks[0]);
+  hearTimers = notes.map((n, k) => {
+    if (n.rest || (k > 0 && notes[k - 1].tie && midi(notes[k - 1]) === midi(n))) return null; // rests and tied-over notes are silent
+    return setTimeout(() => previewNote(midi(n), p.instrument), (time2(ticks[k]) - t0) * 1000);
+  });
 }
 
 // Write the suggested 8ths (and the landing note) after the selected note.
 function insertLine(p, after, option) {
-  const mk = (n) => ({ rest: false, step: n.step, alter: n.alter, oct: n.oct, dur: '8', dots: 0, tie: false });
+  const mk = (n) => (n.rest
+    ? { rest: true, dur: n.dur || '8', dots: 0, tie: false }
+    : { rest: false, step: n.step, alter: n.alter, oct: n.oct, dur: n.dur || '8', dots: 0, tie: !!n.tie, ...(n.trip ? { trip: true } : {}) });
   // Looping back to bar 1: the landing is bar 1 itself, so only the line goes in.
   const notes = option.wrap ? option.notes.map(mk) : [...option.notes.map(mk), mk(option.land)];
   if (!notes.length) return;
   if (!withOverflow(p, () => p.measures[after.m].notes.splice(after.i + 1, 0, ...notes))) return;
-  selectNote(p, notes[notes.length - 1]);
-  audition(p, notes[notes.length - 1]);
+  const lastNote = [...notes].reverse().find((n) => !n.rest) || notes[notes.length - 1];
+  selectNote(p, lastNote);
+  audition(p, lastNote);
   changed(p);
 }
 
