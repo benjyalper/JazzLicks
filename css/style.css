@@ -623,3 +623,10 @@ button:disabled { cursor: default; opacity: 0.35; }
 .coach-ahead button { font-size: 12.5px; }
 .coach-steps { margin: 0; padding-left: 18px; font-size: 12.5px; }
 .coach-steps li { margin: 1px 0; }
+.gen { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 8px; }
+.gen-ctls { display: grid; gap: 6px; }
+.gen-ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.gen-ctl > span:first-child { width: 92px; color: var(--ink-soft); }
+.gen-num { width: 48px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: var(--card); }
+.gen-line { display: grid; gap: 6px; }
+@media (max-width: 600px) { .gen-ctl > span:first-child { width: 100%; } }

@@ -9,7 +9,7 @@ import { openMic, startCapture, mixTake, encodeWav, encodeMp3, calibrate, stored
 import { STYLES } from './backing.js';
 import { initSync, notifyChange, connect, disconnect, syncNow, syncInfo } from './sync.js';
 import { seedCats, seedCatsNotes, seedOriginals } from './seed.js';
-import { analysePhrase, coach, ROLES, noteName, LOOK_AHEAD } from './analyse.js';
+import { analysePhrase, coach, ROLES, noteName, LOOK_AHEAD, generateLine, GEN_DEFAULTS } from './analyse.js';
 
 const STORAGE_KEY = 'jazzlicks.v1';
 const MAX_MEASURES = 8;
@@ -874,7 +874,76 @@ function renderCoach(ref, p, isEditing) {
         h('button', { class: 'btn', onclick: () => hearLine(p, [sel, ...o.notes, o.land]) }, '▶ Hear'),
         h('button', { class: 'btn primary', onclick: () => insertLine(p, c.insertAfter, o) }, 'Insert')));
   });
-  ref.coachEl.replaceChildren(h('div', { class: 'coach' }, head, cards.length ? h('div', { class: 'coach-opts' }, ...cards) : null));
+  ref.coachEl.replaceChildren(h('div', { class: 'coach' }, head, cards.length ? h('div', { class: 'coach-opts' }, ...cards) : null,
+    c.noChange ? null : buildGenerator(ref, p, isEditing, ahead, sel)));
+}
+
+// ---------------------------------------------------------------- bebop line generator
+
+const GEN_KEY = 'jazzlicks.genSettings';
+let genSeed = 1;
+function genSettings() {
+  try { return { ...GEN_DEFAULTS, ...(JSON.parse(localStorage.getItem(GEN_KEY)) || {}) }; } catch (e) { return { ...GEN_DEFAULTS }; }
+}
+function setGen(patch) {
+  const next = { ...genSettings(), ...patch };
+  try { localStorage.setItem(GEN_KEY, JSON.stringify(next)); } catch (e) { /* ignore */ }
+}
+const GEN_TAGS = {
+  arp: { label: 'arpeggio', color: '#2b8a3e' },
+  scale: { label: 'scale', color: '#5c6670' },
+  chrom: { label: 'chromatic', color: '#e67700' },
+  approach: { label: 'approach', color: '#e67700' },
+  enclosure: { label: 'enclosure', color: '#d6336c' },
+  target: { label: 'target', color: '#2b8a3e' },
+};
+
+function buildGenerator(ref, p, isEditing, ahead, sel) {
+  const S = genSettings();
+  const rerender = () => renderCoach(ref, p, isEditing);
+  const seg = (options, value, key) => h('div', { class: 'seg seg-small' },
+    ...options.map(([id, label]) => h('button', { class: id === value ? 'on' : '', onclick: () => { setGen({ [key]: id }); rerender(); } }, label)));
+  const num = (key, value) => {
+    const input = h('input', { type: 'number', min: 2, max: 8, value, class: 'gen-num', 'aria-label': key });
+    input.addEventListener('change', () => {
+      const v = Math.max(2, Math.min(8, Number(input.value) || 2));
+      const patch = { [key]: v };
+      if (key === 'turnMin' && v > S.turnMax) patch.turnMax = v;
+      if (key === 'turnMax' && v < S.turnMin) patch.turnMin = v;
+      setGen(patch);
+      rerender();
+    });
+    return input;
+  };
+  let line = null;
+  try { line = generateLine(p, state.sel.m, state.sel.i, ahead, S, genSeed); } catch (e) { console.error(e); }
+  const atT = h('input', { type: 'checkbox', checked: S.atTargets, onchange: (e) => { setGen({ atTargets: e.target.checked }); rerender(); } });
+  const controls = h('div', { class: 'gen-ctls' },
+    h('label', { class: 'gen-ctl' }, h('span', {}, 'Shape'),
+      seg([['arpUp', 'Arpeggio ↑ scale ↓'], ['scaleUp', 'Scale ↑ arpeggio ↓'], ['mixed', 'Mixed']], S.shape, 'shape')),
+    h('div', { class: 'gen-ctl' }, h('span', {}, 'Turn after'), num('turnMin', S.turnMin), '–', num('turnMax', S.turnMax), 'notes',
+      h('label', { class: 'check' }, atT, 'or at targets')),
+    h('label', { class: 'gen-ctl' }, h('span', {}, 'Chromatic'), seg([['low', 'Low'], ['med', 'Medium'], ['high', 'High']], S.chrom, 'chrom')),
+    h('label', { class: 'gen-ctl' }, h('span', {}, 'Into changes'),
+      seg([['approach', 'Approach'], ['enclosure', 'Enclosure'], ['mix', 'Mix'], ['plain', 'Plain']], S.into, 'into')));
+  const body = line
+    ? h('div', { class: 'gen-line' },
+      h('div', { class: 'coach-seq' },
+        ...line.notes.map((n) => h('span', { class: 'cn', style: `border-color:${GEN_TAGS[n.tag].color};color:${GEN_TAGS[n.tag].color}`, title: GEN_TAGS[n.tag].label }, noteName(n))),
+        h('span', { class: 'cn-arrow' }, '→'),
+        h('span', { class: 'cn land strong' }, `${noteName(line.land)} `, h('small', {}, line.land.degree))),
+      h('div', { class: 'sc-legend' }, ...['arp', 'scale', 'chrom', 'enclosure'].map((t) => h('span', { class: 'sc-key' }, h('i', { style: `background:${GEN_TAGS[t].color}` }), GEN_TAGS[t].label))),
+      h('ol', { class: 'coach-steps' }, ...line.steps.map((st) => h('li', {}, st))))
+    : h('p', { class: 'coach-why' }, 'No line possible from here.');
+  return h('div', { class: 'gen' },
+    h('div', { class: 'coach-top' }, h('b', {}, '🎷 Bebop line generator'),
+      h('span', { class: 'muted' }, ahead === 'next' ? 'into the next chord' : `through ${line && line.route ? line.route.join(' → ') : 'the changes'}`)),
+    controls,
+    body,
+    line ? h('div', { class: 'coach-btns' },
+      h('button', { class: 'btn', onclick: () => { genSeed++; rerender(); } }, '🎲 New line'),
+      h('button', { class: 'btn', onclick: () => hearLine(p, [sel, ...line.notes, line.land]) }, '▶ Hear'),
+      h('button', { class: 'btn primary', onclick: () => insertLine(p, coach(p, state.sel.m, state.sel.i, 'next').insertAfter, line) }, 'Insert')) : null);
 }
 
 const AHEAD_KEY = 'jazzlicks.coachAhead';

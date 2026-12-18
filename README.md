@@ -39,6 +39,16 @@ The coach's **Look ahead** switch sets how far it plans: **Next chord**, **2 cho
 
 Each line lists its landings step by step.
 
+### Bebop line generator
+
+Under the coach, the **🎷 Bebop line generator** writes a line from the selected note through the changes set by Look ahead. It always lands a 3rd or 7th on beat 1 of each change. Settings (remembered):
+- **Shape:** arpeggio up and scale down, scale up and arpeggio down, or mixed.
+- **Turn after:** run length before the line changes direction, chosen at random each time between two numbers (default 2–5), with an option to also turn at targets (a chord tone on the beat).
+- **Chromatic:** how often a chromatic passing note fills a whole-step gap on an off-beat (low, medium or high).
+- **Into changes:** chromatic approach, enclosure, a mix, or plain.
+
+**🎲 New line** gives another variation; **▶ Hear** and **Insert** as in the coach.
+
 ## Recording yourself (Minus 1)
 
 Each **Minus 1** track has a **● Rec** button. It asks for the microphone, plays a bar of count-in and then loops the track while recording you; press **■ Stop** when you're done. The take appears under the track: listen to it, balance **Track** and **You**, fine-tune the **Timing**, and **Download MP3** (or WAV). Press **⏱** once per device to calibrate: clap (or play a short note) on 10 clicks, and the app measures the delay between the sound leaving the device and your playing coming back in, then lines every take up by it. The track is recorded straight from the app, so use headphones and the microphone only hears you. Takes aren't stored in the app, so download the ones you want to keep. The MP3 encoder is [lamejs](https://github.com/zhuker/lamejs) (LGPL, in `lib/`).

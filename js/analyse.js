@@ -471,3 +471,142 @@ export function coach(phrase, m, i, ahead = 'next') {
   }
   return out;
 }
+
+// ---------------------------------------------------------------- bebop line generator
+
+export const GEN_DEFAULTS = { shape: 'arpUp', turnMin: 2, turnMax: 5, atTargets: true, chrom: 'med', into: 'mix' };
+const CHROM_P = { low: 0.15, med: 0.35, high: 0.6 };
+
+// Small seeded random generator, so "New line" gives a fresh but repeatable line.
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Chord tones (plus the 9th) as an arpeggio to climb or fall through.
+function arpStep(m, chord, dir) {
+  const iv = { maj7: [0, 2, 4, 7, 11], m7: [0, 2, 3, 7, 10], m7b5: [0, 3, 6, 10], 7: [0, 2, 4, 7, 10] }[chord.quality] || [0, 4, 7, 10];
+  const root = rootPc(chord.root);
+  for (let x = m + dir; Math.abs(x - m) <= 5; x += dir) {
+    if (iv.includes(pc(x - root)) && Math.abs(x - m) >= 3) return x; // a skip, not a step
+  }
+  return scaleStep(m, chord, dir);
+}
+
+/**
+ * Write a bebop-style line from the selected note through the coming changes
+ * (how far: `ahead`, as in the coach). Settings: see GEN_DEFAULTS.
+ * Returns { notes, land, steps } like a coach option, or null.
+ */
+export function generateLine(phrase, m, i, ahead, settings, seed) {
+  const S = { ...GEN_DEFAULTS, ...settings };
+  const turnMin = Math.max(2, Math.min(S.turnMin, S.turnMax));
+  const turnMax = Math.max(turnMin, S.turnMax);
+  const rand = rng(seed);
+  const list = chordList(phrase);
+  if (!list.length) return null;
+  const chordAt = chordAtFn(list);
+  const A = attacks(phrase);
+  const k = A.findIndex((a) => a.members.includes(`${m}:${i}`));
+  if (k < 0) return null;
+  const a = A[k];
+  const cur0 = chordAt(a.tick);
+  if (!cur0) return null;
+  const end = a.tick + a.len;
+  const changes = upcoming(list, cur0, end);
+  if (!changes.length) return null;
+  const count = ahead === 'next' ? 1 : ahead === 'two' ? Math.min(2, changes.length) : ahead === 'res' ? resolutionCount(cur0, changes) : changes.length;
+  const route = changes.slice(0, count);
+  const key = phrase.keySig;
+
+  let pos = a.midi;
+  let dir = k > 0 && A[k - 1].midi < a.midi ? 1 : -1;
+  let left = turnMin + Math.floor(rand() * (turnMax - turnMin + 1)); // notes until the next turn
+  let runArp = null; // in "mixed", each run picks arpeggio or scale
+  let chord = cur0;
+  let t = end;
+  const notes = [];
+  const steps = [];
+  const push = (x, c, tag) => {
+    const n = { midi: x, ...spellInChord(x, c, key), tag };
+    notes.push(n);
+    return n;
+  };
+  const isArpDir = (d) => (S.shape === 'arpUp' ? d > 0 : S.shape === 'scaleUp' ? d < 0 : runArp);
+
+  for (let r = 0; r < route.length; r++) {
+    const next = route[r];
+    const slots = Math.max(0, Math.floor((next.tick - t) / EIGHTH));
+    // How to go into the change.
+    let into = S.into === 'mix' ? ['approach', 'enclosure', 'plain'][Math.floor(rand() * 3)] : S.into;
+    if (into === 'enclosure' && slots < 3) into = slots >= 2 ? 'approach' : 'plain';
+    if (into === 'approach' && slots < 2) into = 'plain';
+    const tail = into === 'enclosure' ? 2 : into === 'approach' ? 1 : 0;
+    const free = slots - tail;
+    // Free part: runs that turn after turnMin–turnMax notes (or at a target).
+    for (let s = 0; s < free; s++) {
+      const slotTick = t + s * EIGHTH;
+      if (left <= 0 || pos > 84 || pos < 60) {
+        dir = pos > 84 ? -1 : pos < 60 ? 1 : -dir;
+        left = turnMin + Math.floor(rand() * (turnMax - turnMin + 1));
+        runArp = rand() < 0.5;
+      }
+      let x;
+      let tag;
+      if (isArpDir(dir)) {
+        x = arpStep(pos, chord, dir);
+        tag = 'arp';
+      } else {
+        x = scaleStep(pos, chord, dir);
+        tag = 'scale';
+        // A chromatic passing note in a whole-step gap, on an off-beat.
+        if (Math.abs(x - pos) === 2 && slotTick % BEAT !== 0 && rand() < CHROM_P[S.chrom]) {
+          x = pos + dir;
+          tag = 'chrom';
+        }
+      }
+      if (x < LOW || x > HIGH) { dir = -dir; x = scaleStep(pos, chord, dir); tag = 'scale'; }
+      const n = push(x, chord, tag);
+      if (tag === 'chrom') Object.assign(n, spellMidi(x, dir < 0 || isFlatKey(key)));
+      pos = x;
+      left--;
+      // Turn at a target: a chord tone on the beat, once the run has some length.
+      if (S.atTargets && slotTick % BEAT === 0 && deg(x, chord).chordTone && left <= turnMax - turnMin && rand() < 0.5) left = 0;
+    }
+    // Target: the next chord's 3rd or 7th nearest to the line (chord tones only).
+    const cands = [];
+    for (let x = LOW + 2; x <= HIGH - 2; x++) {
+      const d = deg(x, next.chord);
+      if (d.chordTone && GUIDE.has(d.label) && x !== pos) cands.push(x); // never land on the note just played
+    }
+    const aim = pos + dir * 2;
+    cands.sort((p, q) => Math.abs(p - aim) - Math.abs(q - aim));
+    const target = cands[0];
+    const tNote = spellInChord(target, next.chord, key);
+    if (into === 'approach') {
+      let appr = pos > target ? target + 1 : target - 1;
+      if (appr === pos) appr = pos > target ? target - 1 : target + 1;
+      notes.push({ midi: appr, ...spellNeighbour(appr, tNote), tag: 'approach' });
+    } else if (into === 'enclosure') {
+      const above = { midi: scaleStep(target, next.chord, 1), ...spellInChord(scaleStep(target, next.chord, 1), next.chord, key), tag: 'enclosure' };
+      const below = { midi: target - 1, ...spellNeighbour(target - 1, tNote), tag: 'enclosure' };
+      // Above then below; the other way round if the line is already on the upper note.
+      notes.push(...(above.midi === pos ? [below, above] : [above, below]));
+    }
+    const d = deg(target, next.chord);
+    const land = { midi: target, ...tNote, tag: 'target', degree: d.label, strong: true, guide: true };
+    steps.push(`${noteName(tNote)} (${d.label} of ${chordText(next.chord)}) by ${into === 'plain' ? 'the line itself' : into}`);
+    dir = target >= pos ? 1 : -1;
+    pos = target;
+    chord = next.chord;
+    t = next.tick + EIGHTH;
+    if (r < route.length - 1) notes.push(land);
+    else return { notes, land, steps, route: route.map((c) => chordText(c.chord)) };
+  }
+  return null;
+}
