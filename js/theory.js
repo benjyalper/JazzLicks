@@ -266,6 +266,7 @@ export const CHAPTERS = [
       { ul: [
         'Slow first, perfectly in time, with the band on; then speed it up (Practice → Speed up).',
         'Every idea in all 12 keys, round the circle of 5ths (Practice → 12 keys).',
+        'Then play it yourself over the changes: switch Minus 1 on (with 12 keys or Speed up if you like) and the band plays without the melody.',
         'Sing what you play: if you can sing it, you can hear it.',
         'Learn lines from records and transcriptions; analyse them (Analyse on) and borrow the shapes.',
         'Record yourself over a Minus 1 track and listen back honestly.',
