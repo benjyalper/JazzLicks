@@ -88,6 +88,33 @@ Each lesson gives:
 
 **Study key** at the top keeps the whole course in one key (examples and exercises are transposed, and the "12 keys" steps become optional). Lesson progress is saved on this device; your exercises sync like any lick.
 
+## Theory
+
+The **Theory** tab is a reference in 13 chapters:
+
+1. Time & swing
+2. Intervals
+3. Chords
+4. Extensions & tensions
+5. Chord scales
+6. Jazz scales
+7. Harmony in a key
+8. Progressions
+9. Guide tones & voice leading
+10. Building bebop lines
+11. Rhythm & phrasing
+12. How to practise
+13. Glossary
+
+Interactive parts:
+- a playable interval table;
+- a **chord explorer** (any root, all chord types, tensions);
+- a **scale explorer** (modes, bebop, melodic minor, Lydian dominant, altered, diminished, whole tone);
+- the chords of any major or minor key with their functions;
+- playable example lines coloured by Analyse.
+
+Each chapter links to the Study lessons that practise it, and the search box filters chapters.
+
 ## Recording yourself (Minus 1)
 
 Each **Minus 1** track has a **● Rec** button. It asks for the microphone, plays a bar of count-in and then loops the track while recording you; press **■ Stop** when you're done. The take appears under the track: listen to it, balance **Track** and **You**, fine-tune the **Timing**, and **Download MP3** (or WAV). Press **⏱** once per device to calibrate: clap (or play a short note) on 10 clicks, and the app measures the delay between the sound leaving the device and your playing coming back in, then lines every take up by it. The track is recorded straight from the app, so use headphones and the microphone only hears you. Takes aren't stored in the app, so download the ones you want to keep. The MP3 encoder is [lamejs](https://github.com/zhuker/lamejs) (LGPL, in `lib/`).

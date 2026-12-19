@@ -9,7 +9,8 @@ import { openMic, startCapture, mixTake, encodeWav, encodeMp3, calibrate, stored
 import { STYLES } from './backing.js';
 import { initSync, notifyChange, connect, disconnect, syncNow, syncInfo } from './sync.js';
 import { seedCats, seedCatsNotes, seedOriginals } from './seed.js';
-import { UNITS, LESSONS, exampleFor, exerciseFor, runChecks, chordNames } from './study.js';
+import { UNITS, LESSONS, exampleFor, exerciseFor, runChecks, chordNames, phraseFrom } from './study.js';
+import { CHAPTERS, CHORDS, SCALES, INTERVALS, DIATONIC_MAJOR, DIATONIC_MINOR, ROOTS, rootLabel, spell, noteLabel, chapterText, readableRoot } from './theory.js';
 import { analysePhrase, coach, ROLES, noteName, LOOK_AHEAD, generateLine, GEN_DEFAULTS, TICKS, DUR_STEPS } from './analyse.js';
 
 const STORAGE_KEY = 'jazzlicks.v1';
@@ -55,6 +56,7 @@ const CATEGORIES = [
   { id: 'minus1', label: 'Minus 1', newTitle: 'New track', empty: 'No Minus 1 tracks yet (chords only, no notes).' },
   { id: 'cats', label: 'Cats', newTitle: 'New line', empty: 'No lines from the cats yet. Group them by artist with ⋯ → Group….' },
   { id: 'study', label: 'Study', newTitle: 'New exercise', empty: '' },
+  { id: 'theory', label: 'Theory', newTitle: 'New lick', empty: '' },
 ];
 const TAB_KEY = 'jazzlicks.tab';
 const HEBREW = /[\u0590-\u05FF]/;
@@ -346,7 +348,7 @@ const inView = (p, v) => !v || (v === NO_GROUP ? !p.group : !!p.group && (p.grou
 
 function renderGroupPicker() {
   const sel = $('#group-view');
-  const paths = activeTab === 'study' ? [] : groupPaths(activeTab);
+  const paths = activeTab === 'study' || activeTab === 'theory' ? [] : groupPaths(activeTab);
   sel.hidden = !paths.length;
   sel.innerHTML = '';
   if (!paths.length) return;
@@ -373,6 +375,10 @@ function renderAll() {
   if (activeTab === 'study') {
     renderStudy(list);
     drawAllStaves();
+    return;
+  }
+  if (activeTab === 'theory') {
+    renderTheory(list);
     return;
   }
   const q = searchQuery.trim().toLowerCase();
@@ -2816,6 +2822,159 @@ function checkLesson(l) {
     toast(`${results.filter((r) => !r.ok).length} check(s) to go. Analyse and the coach can help.`);
   }
   renderAll();
+}
+
+// ---------------------------------------------------------------- theory
+
+const THEORY_KEY = 'jazzlicks.theory';
+function theoryPrefs() {
+  try { return { root: 'C', chord: 'maj7', ext: false, scaleRoot: 'C', scale: 'dorian', key: 'C', minor: false, ...(JSON.parse(localStorage.getItem(THEORY_KEY)) || {}) }; } catch (e) { return { root: 'C', chord: 'maj7', ext: false, scaleRoot: 'C', scale: 'dorian', key: 'C', minor: false }; }
+}
+function setTheory(patch) {
+  try { localStorage.setItem(THEORY_KEY, JSON.stringify({ ...theoryPrefs(), ...patch })); } catch (e) { /* ignore */ }
+}
+
+// A small playable staff for theory demos.
+function theoryStaff(phrase) {
+  const host = h('div', { class: 'stave-host theory-staff' });
+  const btn = h('button', { class: 'play', 'aria-label': 'Play', html: ICONS.play });
+  btn.addEventListener('click', () => {
+    if (player.currentId === phrase.id && player.state === 'playing') return player.stop();
+    player.play(phrase, { onState: (st) => setPlayIcon(btn, st), onNote: () => {}, onError: toast });
+  });
+  requestAnimationFrame(() => {
+    try { renderPhrase(host, phrase, { width: host.clientWidth, degrees: true, analysis: phrase.analyse ? analysePhrase(phrase) : null }); } catch (e) { console.error(e); }
+  });
+  return h('div', { class: 'theory-demo-staff' }, btn, host);
+}
+
+function noteObj(n, dur = '8') {
+  return { rest: false, step: n.step, alter: n.alter, oct: n.oct, dur, dots: 0, tie: false };
+}
+// Notes into bars of `per` slots each (8ths by default), padding with rests.
+function barsFrom(notes, chordSym, dur = '8') {
+  const per = dur === 'q' ? 4 : 8;
+  const measures = [];
+  for (let k = 0; k < notes.length || !measures.length; k += per) {
+    measures.push({ chords: [measures.length === 0 ? chordSym : null, null], notes: notes.slice(k, k + per).map((n) => noteObj(n, dur)) });
+  }
+  return measures;
+}
+const rootSelect = (value, onChange) => {
+  const sel = h('select', { class: 'theory-sel', 'aria-label': 'Root' }, ...ROOTS.map((r) => h('option', { value: r, selected: r === value }, rootLabel(r))));
+  sel.addEventListener('change', () => onChange(sel.value));
+  return sel;
+};
+function playNotes(midis, gap = 220) {
+  midis.forEach((m, k) => setTimeout(() => previewNote(m, 'piano'), k * gap));
+}
+
+function theoryDemo(d) {
+  const tp = theoryPrefs();
+  const rerender = () => renderAll();
+  if (d.type === 'intervals') {
+    return h('table', { class: 'theory-table' },
+      h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Half steps'), h('th', {}, 'Interval'), h('th', {}, 'As a chord degree'))),
+      h('tbody', {}, ...INTERVALS.map(([n, name, degName]) => h('tr', {},
+        h('td', {}, h('button', { class: 'mini-play', 'aria-label': `Play ${name}`, onclick: () => playNotes([60, 60 + n], 380) }, '▶')),
+        h('td', {}, String(n)), h('td', {}, name), h('td', {}, degName)))));
+  }
+  if (d.type === 'chord') {
+    const root = d.root && !tp.touchedChord ? d.root : tp.root;
+    const id = d.quality && !tp.touchedChord ? d.quality : tp.chord;
+    const c = CHORDS.find((x) => x.id === id) || CHORDS[0];
+    const tones = [...c.tones, ...(tp.ext || c.id === '7alt' ? c.ext : [])];
+    const sp = readableRoot(root, tones); // e.g. F♯ø rather than G♭ø
+    const notes = tones.map(([semis, gen, label]) => ({ ...spell(sp, semis, gen), label }));
+    const sym = c.id === 'dim7' ? null : { root: sp, quality: c.quality || c.id };
+    const phrase = { id: `theory-chord`, title: '', keySig: 'C', tempo: 100, instrument: 'piano', style: 'swing', chords: 'held', bass: false, drums: false, loop: false, degrees: true, measures: barsFrom(notes, sym, notes.length <= 4 ? 'q' : '8') };
+    const qSel = h('select', { class: 'theory-sel', 'aria-label': 'Chord type' }, ...CHORDS.map((x) => h('option', { value: x.id, selected: x.id === c.id }, x.label)));
+    qSel.addEventListener('change', () => { setTheory({ chord: qSel.value, root, touchedChord: true }); rerender(); });
+    const ext = h('input', { type: 'checkbox', checked: !!tp.ext, onchange: (e) => { setTheory({ ext: e.target.checked, root, chord: c.id, touchedChord: true }); rerender(); } });
+    return h('div', { class: 'theory-demo' },
+      h('div', { class: 'theory-ctl' }, h('b', {}, 'Chord explorer'),
+        rootSelect(root, (v) => { setTheory({ root: v, chord: c.id, touchedChord: true }); rerender(); }), qSel,
+        c.ext.length && c.id !== '7alt' ? h('label', { class: 'check' }, ext, 'Show tensions (9, 11, 13)') : null,
+        h('button', { class: 'btn', onclick: () => notes.forEach((n) => previewNote(n.midi, 'piano')) }, 'Play as a chord')),
+      h('div', { class: 'theory-notes' }, ...notes.map((n) => h('span', { class: 'cn' }, `${noteLabel(n)} `, h('small', {}, n.label)))),
+      theoryStaff(phrase));
+  }
+  if (d.type === 'scale') {
+    const root = d.root && !tp.touchedScale ? d.root : tp.scaleRoot;
+    const sid = d.scale && !tp.touchedScale ? d.scale : tp.scale;
+    const sc = SCALES.find((x) => x.id === sid) || SCALES[1];
+    const sp = readableRoot(root, sc.notes);
+    const up = [...sc.notes.map(([semis, gen]) => spell(sp, semis, gen)), spell(sp, 12, 7)];
+    const all = [...up, ...up.slice(0, -1).reverse()];
+    const sym = { root: sp, quality: sc.chord };
+    const phrase = { id: 'theory-scale', title: '', keySig: 'C', tempo: 130, instrument: 'piano', style: 'swing', chords: 'held', bass: false, drums: false, loop: false, degrees: true, measures: barsFrom(all, sym) };
+    const sSel = h('select', { class: 'theory-sel', 'aria-label': 'Scale' }, ...SCALES.map((x) => h('option', { value: x.id, selected: x.id === sc.id }, x.label)));
+    sSel.addEventListener('change', () => { setTheory({ scale: sSel.value, scaleRoot: root, touchedScale: true }); rerender(); });
+    return h('div', { class: 'theory-demo' },
+      h('div', { class: 'theory-ctl' }, h('b', {}, 'Scale explorer'),
+        rootSelect(root, (v) => { setTheory({ scaleRoot: v, scale: sc.id, touchedScale: true }); rerender(); }), sSel),
+      h('p', { class: 'muted' }, `Use: ${sc.use}`),
+      h('div', { class: 'theory-notes' }, ...up.slice(0, -1).map((n) => h('span', { class: 'cn' }, noteLabel(n)))),
+      theoryStaff(phrase));
+  }
+  if (d.type === 'diatonic') {
+    const rows = tp.minor ? DIATONIC_MINOR : DIATONIC_MAJOR;
+    const symbol = { maj7: 'maj7', m7: 'm7', 7: '7', m7b5: 'ø' };
+    const keySel = rootSelect(tp.key, (v) => { setTheory({ key: v }); rerender(); });
+    const mode = h('div', { class: 'seg seg-small' },
+      h('button', { class: tp.minor ? '' : 'on', onclick: () => { setTheory({ minor: false }); rerender(); } }, 'Major key'),
+      h('button', { class: tp.minor ? 'on' : '', onclick: () => { setTheory({ minor: true }); rerender(); } }, 'Minor key'));
+    return h('div', { class: 'theory-demo' },
+      h('div', { class: 'theory-ctl' }, h('b', {}, 'Chords in the key of'), keySel, mode),
+      h('table', { class: 'theory-table' },
+        h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Degree'), h('th', {}, 'Chord'), h('th', {}, 'Function'))),
+        h('tbody', {}, ...rows.map((r) => {
+          const rootNote = spell(tp.key, r.deg, r.gen, 3);
+          const ch = CHORDS.find((x) => x.id === r.q);
+          const name = `${noteLabel(rootNote)}${symbol[r.q]}`;
+          const rootName = `${rootNote.step}${rootNote.alter === -1 ? 'b' : rootNote.alter === 1 ? '#' : ''}`;
+          const midis = ch.tones.map(([semis, gen]) => spell(rootName, semis, gen, 4).midi);
+          return h('tr', {},
+            h('td', {}, h('button', { class: 'mini-play', 'aria-label': `Play ${name}`, onclick: () => playNotes(midis, 160) }, '▶')),
+            h('td', {}, r.rn), h('td', {}, h('b', {}, name)), h('td', {}, r.fn));
+        }))));
+  }
+  if (d.type === 'line') {
+    const phrase = { ...phraseFrom(`theory-line-${d.chords}`, d.chords, d.notes, d.key || (d.chords.includes('Gm7') ? 'F' : 'C')), analyse: true };
+    return h('div', { class: 'theory-demo' }, theoryStaff(phrase));
+  }
+  return null;
+}
+
+function renderTheory(list) {
+  const q = searchQuery.trim().toLowerCase();
+  const shown = CHAPTERS.filter((c) => !q || chapterText(c).includes(q));
+  list.append(h('section', { class: 'study-head' },
+    h('h2', {}, 'Theory'),
+    h('p', { class: 'muted' }, 'The harmony, scales and line-building behind everything in the app. Press ▶ on any example; the explorers work in every key. Each chapter links to the Study lessons that practise it.'),
+    h('nav', { class: 'theory-toc' }, ...CHAPTERS.map((c, k) => h('a', { href: `#theory-${c.id}`, onclick: (e) => { e.preventDefault(); const t = document.getElementById(`theory-${c.id}`); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, `${k + 1}. ${c.title}`)))));
+  if (!shown.length) list.append(h('div', { class: 'empty' }, h('p', {}, `Nothing in Theory matches “${searchQuery.trim()}”.`)));
+  for (const c of shown) {
+    const n = CHAPTERS.indexOf(c) + 1;
+    const sec = h('section', { class: 'theory-chapter', id: `theory-${c.id}` }, h('h3', {}, `${n}. ${c.title}`));
+    for (const b of c.blocks) {
+      if (b.p) sec.append(h('p', {}, b.p));
+      else if (b.ul) sec.append(h('ul', {}, ...b.ul.map((t) => h('li', {}, t))));
+      else if (b.table) {
+        sec.append(h('table', { class: 'theory-table' },
+          h('thead', {}, h('tr', {}, ...b.table.head.map((x) => h('th', {}, x)))),
+          h('tbody', {}, ...b.table.rows.map((r) => h('tr', {}, ...r.map((x) => h('td', {}, x)))))));
+      } else if (b.demo) sec.append(theoryDemo(b.demo));
+      else if (b.study) {
+        sec.append(h('div', { class: 'theory-study' }, h('span', { class: 'muted' }, 'Practise it in Study:'),
+          ...b.study.map((id) => {
+            const l = LESSONS.find((x) => x.id === id);
+            return l ? h('button', { class: 'btn', onclick: () => { setStudy({ open: id }); setTab('study'); } }, `${l.id} ${l.title}`) : null;
+          })));
+      }
+    }
+    list.append(sec);
+  }
 }
 
 // ---------------------------------------------------------------- keyboard

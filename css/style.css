@@ -683,3 +683,27 @@ button:disabled { cursor: default; opacity: 0.35; }
 .lesson-nav { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .study-exercise.empty { padding: 4px 0; }
 .study-exercise.empty p { margin: 0; }
+
+/* Theory */
+.theory-toc { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.theory-toc a { border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 13px; color: var(--ink); text-decoration: none; background: var(--paper); }
+.theory-toc a:hover { border-color: var(--ink-soft); }
+.theory-chapter { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px 14px; margin-top: 14px; box-shadow: var(--shadow); scroll-margin-top: 80px; }
+.theory-chapter h3 { font: 700 21px 'Kalam', cursive; margin: 0 0 6px; }
+.theory-chapter p, .theory-chapter li { line-height: 1.55; }
+.theory-chapter ul { padding-left: 20px; margin: 6px 0; }
+.theory-table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 14px; }
+.theory-table th, .theory-table td { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: top; }
+.theory-table th { font-size: 12.5px; color: var(--ink-soft); font-weight: 600; }
+.theory-demo { border: 1px solid var(--line); border-radius: 12px; background: var(--paper); padding: 10px 12px; margin: 10px 0; display: grid; gap: 8px; }
+.theory-ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.theory-sel { padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: var(--card); }
+.theory-notes { display: flex; flex-wrap: wrap; gap: 4px; }
+.theory-demo-staff { display: flex; align-items: flex-start; gap: 8px; }
+.theory-demo-staff .play { flex: none; width: 36px; height: 36px; margin-top: 30px; }
+.theory-demo-staff .stave-host { flex: 1; min-width: 0; }
+.mini-play { border: 1px solid var(--line); background: var(--card); border-radius: 50%; width: 26px; height: 26px; font-size: 11px; cursor: pointer; }
+.mini-play:hover { border-color: var(--ink-soft); }
+.theory-study { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.theory-study .btn { padding: 4px 10px; font-size: 13px; }
+@media (max-width: 600px) { .theory-table { font-size: 13px; } .theory-table th, .theory-table td { padding: 4px 5px; } }

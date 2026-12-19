@@ -515,5 +515,12 @@ export function exerciseFor(lesson, id) {
   };
 }
 
+/** A playable phrase from chord and note specs (used by the Theory tab). */
+export function phraseFrom(id, chords, notes, keySig = 'C') {
+  const p = { id, title: '', keySig, tempo: 130, instrument: 'piano', style: 'swing', chords: 'comp', bass: true, drums: true, loop: false, degrees: true, measures: barsOf(chords) };
+  line(notes).forEach((bar, k) => { if (p.measures[k]) p.measures[k].notes = bar; });
+  return p;
+}
+
 export const chordNames = (lesson) => lesson.exercise.split('|').map((b) => b.trim().split(/\s+/).filter((c) => c !== '-').map((c) => chordText(ch(c))).join(' ')).join(' | ');
 export { midi };
