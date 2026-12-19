@@ -2991,9 +2991,12 @@ function theoryDemo(d, rerender = () => renderAll()) {
     return h('div', { class: 'theory-demo' },
       h('div', { class: 'theory-ctl' }, h('b', {}, 'Chord explorer'),
         rootSelect(root, (v) => { setTheory({ root: v, chord: c.id, touchedChord: true }); rerender(); }), qSel,
-        c.ext.length && c.id !== '7alt' ? h('label', { class: 'check' }, ext, 'Show tensions (9, 11, 13)') : null,
+        c.ext.length && c.id !== '7alt' ? h('label', { class: 'check' }, ext, 'Show tensions') : null,
         h('button', { class: 'btn', onclick: () => notes.forEach((n) => previewNote(n.midi, 'piano')) }, 'Play as a chord')),
       h('div', { class: 'theory-notes' }, ...notes.map((n) => h('span', { class: 'cn' }, `${noteLabel(n)} `, h('small', {}, n.label)))),
+      (tp.ext || c.id === '7alt') && ['maj7', '7'].includes(c.id)
+        ? h('p', { class: 'muted' }, `Why ♯11 and not 11: on ${c.id === 'maj7' ? 'maj7' : 'dominant 7'} chords the natural 11 sits a half step above the major 3rd and clashes (an "avoid note": fine passing, not held). The ♯11 is the usable colour (${c.id === 'maj7' ? 'Lydian' : 'Lydian dominant'}). On m7 and ø chords the natural 11 is used.`)
+        : null,
       theoryStaff(phrase));
   }
   if (d.type === 'scale') {
