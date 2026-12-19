@@ -9,6 +9,7 @@ import { openMic, startCapture, mixTake, encodeWav, encodeMp3, calibrate, stored
 import { STYLES } from './backing.js';
 import { initSync, notifyChange, connect, disconnect, syncNow, syncInfo } from './sync.js';
 import { seedCats, seedCatsNotes, seedOriginals } from './seed.js';
+import { UNITS, LESSONS, exampleFor, exerciseFor, runChecks, chordNames } from './study.js';
 import { analysePhrase, coach, ROLES, noteName, LOOK_AHEAD, generateLine, GEN_DEFAULTS, TICKS, DUR_STEPS } from './analyse.js';
 
 const STORAGE_KEY = 'jazzlicks.v1';
@@ -53,6 +54,7 @@ const CATEGORIES = [
   { id: 'scales', label: 'Scales', newTitle: 'New scale', empty: 'No scales yet.' },
   { id: 'minus1', label: 'Minus 1', newTitle: 'New track', empty: 'No Minus 1 tracks yet (chords only, no notes).' },
   { id: 'cats', label: 'Cats', newTitle: 'New line', empty: 'No lines from the cats yet. Group them by artist with ⋯ → Group….' },
+  { id: 'study', label: 'Study', newTitle: 'New exercise', empty: '' },
 ];
 const TAB_KEY = 'jazzlicks.tab';
 const HEBREW = /[\u0590-\u05FF]/;
@@ -344,7 +346,7 @@ const inView = (p, v) => !v || (v === NO_GROUP ? !p.group : !!p.group && (p.grou
 
 function renderGroupPicker() {
   const sel = $('#group-view');
-  const paths = groupPaths(activeTab);
+  const paths = activeTab === 'study' ? [] : groupPaths(activeTab);
   sel.hidden = !paths.length;
   sel.innerHTML = '';
   if (!paths.length) return;
@@ -368,6 +370,11 @@ function renderAll() {
   cards.clear();
   renderTabs();
   document.body.classList.toggle('is-editing', !!state.editingId);
+  if (activeTab === 'study') {
+    renderStudy(list);
+    drawAllStaves();
+    return;
+  }
   const q = searchQuery.trim().toLowerCase();
   const inTab = state.phrases.filter((p) => categoryOf(p) === activeTab);
   const view = groupView();
@@ -2660,6 +2667,155 @@ function renderTake(id) {
       mp3Btn,
       h('button', { class: 'btn', onclick: () => download(encodeWav(mixTake(t.take, t)), takeName(id, 'wav')) }, 'WAV')),
     h('p', { class: 'muted take-note' }, 'Takes aren\'t saved in the app: download the MP3 to keep it. Recording again replaces this take.')));
+}
+
+// ---------------------------------------------------------------- study course
+
+const STUDY_KEY = 'jazzlicks.study';
+function studyState() {
+  try { return { done: {}, open: '1.1', key: 'own', ...(JSON.parse(localStorage.getItem(STUDY_KEY)) || {}) }; } catch (e) { return { done: {}, open: '1.1', key: 'own' }; }
+}
+function setStudy(patch) {
+  const next = { ...studyState(), ...patch };
+  try { localStorage.setItem(STUDY_KEY, JSON.stringify(next)); } catch (e) { /* ignore */ }
+  return next;
+}
+const checkResults = new Map(); // lesson id -> last results
+
+// A lesson's example or exercise in the study key (if one is chosen).
+function inStudyKey(p) {
+  const key = studyState().key;
+  if (!key || key === 'own' || key === p.keySig) return p;
+  return { ...p, measures: transposeMeasures(p.measures, p.keySig, key), keySig: key };
+}
+const exerciseOf = (lessonId) => state.phrases.find((x) => x.category === 'study' && x.lesson === lessonId);
+
+function renderStudy(list) {
+  const st = studyState();
+  const doneCount = LESSONS.filter((l) => st.done[l.id]).length;
+  const keySel = h('select', { class: 'study-key', 'aria-label': 'Study key' },
+    h('option', { value: 'own', selected: st.key === 'own' }, 'Each lesson in its own key'),
+    ...KEY_SIGS.map((k) => h('option', { value: k.key, selected: st.key === k.key }, `Everything in ${k.label.split(' / ')[0]}`)));
+  keySel.addEventListener('change', () => { setStudy({ key: keySel.value }); renderAll(); });
+  list.append(h('section', { class: 'study-head' },
+    h('h2', {}, 'Bebop lines, step by step'),
+    h('p', { class: 'muted' }, 'Ten units, from swing 8ths and chord tones to complete phrases. Each lesson: the idea, an example to hear, an exercise to write, a check of your line, and practice steps.'),
+    h('div', { class: 'study-bar' },
+      h('div', { class: 'study-progress' }, h('i', { style: `width:${Math.round((doneCount / LESSONS.length) * 100)}%` })),
+      h('span', {}, `${doneCount} of ${LESSONS.length} lessons done`),
+      h('label', { class: 'study-key-wrap' }, 'Study key:', keySel))));
+  for (const u of UNITS) {
+    const done = u.lessons.filter((l) => st.done[l.id]).length;
+    const unit = h('section', { class: 'study-unit' },
+      h('h3', {}, `Unit ${u.id.slice(1)} · ${u.title}`, h('span', { class: 'tab-count' }, `${done}/${u.lessons.length}`)));
+    for (const l of u.lessons) {
+      const isOpen = st.open === l.id;
+      unit.append(h('button', {
+        class: 'study-lesson' + (isOpen ? ' open' : '') + (st.done[l.id] ? ' done' : ''),
+        'aria-expanded': isOpen ? 'true' : 'false',
+        onclick: () => { setStudy({ open: isOpen ? null : l.id }); renderAll(); },
+      }, h('span', { class: 'sl-mark' }, st.done[l.id] ? '✓' : '○'), h('span', { class: 'sl-id' }, l.id), l.title));
+      if (isOpen) unit.append(lessonPanel(l, st));
+    }
+    list.append(unit);
+  }
+}
+
+function lessonPanel(l, st) {
+  const oneKey = st.key && st.key !== 'own';
+  const ex = inStudyKey(exampleFor(l));
+  // Example: notation (with Analyse colours) and a play button.
+  const exHost = h('div', { class: 'stave-host study-ex' });
+  const playBtn = h('button', { class: 'play', 'aria-label': 'Play the example', html: ICONS.play });
+  const exPhrase = { ...ex, id: `example-${l.id}` };
+  playBtn.addEventListener('click', () => {
+    if (player.currentId === exPhrase.id && player.state === 'playing') return player.stop();
+    player.play(exPhrase, {
+      onState: (stt) => setPlayIcon(playBtn, stt),
+      onNote: () => {},
+      onError: toast,
+    });
+  });
+  requestAnimationFrame(() => {
+    try { renderPhrase(exHost, exPhrase, { width: exHost.clientWidth, degrees: true, analysis: analysePhrase(exPhrase) }); } catch (e) { console.error(e); }
+  });
+
+  // Exercise: the student's own lick for this lesson.
+  const exPhraseOwn = exerciseOf(l.id);
+  let exercise;
+  if (exPhraseOwn) {
+    exercise = h('div', { class: 'study-exercise' }, buildCard(exPhraseOwn));
+  } else {
+    exercise = h('div', { class: 'study-exercise empty' },
+      h('p', {}, `Chords: ${chordNames(l)}`),
+      h('button', { class: 'btn primary', onclick: () => startExercise(l) }, '✎ Start the exercise'));
+  }
+
+  // Checks.
+  const results = checkResults.get(l.id);
+  const checkList = h('ul', { class: 'study-checks' },
+    ...(results || l.checks.map(() => null)).map((r, k) => {
+      if (!r) return h('li', { class: 'todo' }, h('span', { class: 'ck' }, '○'), checkLabel(l, k));
+      return h('li', { class: r.ok ? 'ok' : 'no' }, h('span', { class: 'ck' }, r.ok ? '✓' : '✗'), r.label, h('span', { class: 'muted' }, ` · ${r.detail}`));
+    }));
+  const idx = LESSONS.findIndex((x) => x.id === l.id);
+  const next = LESSONS[idx + 1];
+  const prev = LESSONS[idx - 1];
+  const allOk = results && results.every((r) => r.ok);
+  return h('div', { class: 'lesson' },
+    h('p', { class: 'lesson-goal' }, h('b', {}, 'Goal: '), l.goal),
+    ...l.text.map((t) => h('p', {}, t)),
+    h('p', { class: 'muted' }, h('b', {}, 'Listen for: '), l.listen),
+    oneKey ? h('p', { class: 'muted' }, `Examples and exercises are in ${st.key}; note names in the text refer to the lesson's original key (${l.keySig}).`) : null,
+    h('div', { class: 'lesson-block' },
+      h('div', { class: 'lb-head' }, playBtn, h('b', {}, 'Example'), h('span', { class: 'muted' }, ' (colours: Analyse)')),
+      exHost),
+    h('div', { class: 'lesson-block' },
+      h('div', { class: 'lb-head' }, h('b', {}, 'Your turn'), h('span', { class: 'muted' }, ' Write a line that meets the checks below. Analyse and the What next? coach are on to help.')),
+      exercise),
+    h('div', { class: 'lesson-block' },
+      h('div', { class: 'lb-head' }, h('b', {}, 'Checks'),
+        h('button', { class: 'btn primary', disabled: !exPhraseOwn, onclick: () => checkLesson(l) }, 'Check my line')),
+      checkList,
+      allOk ? h('p', { class: 'study-pass' }, '🎉 Lesson complete!') : null),
+    h('div', { class: 'lesson-block' },
+      h('div', { class: 'lb-head' }, h('b', {}, 'Practice')),
+      h('ul', { class: 'study-practice' }, ...l.practice.map((t) => h('li', {}, oneKey && /12 keys|in every key|3 minor keys|B♭ and C/.test(t) ? `(Optional) ${t}` : t)))),
+    h('div', { class: 'lesson-nav' },
+      prev ? h('button', { class: 'btn', onclick: () => { setStudy({ open: prev.id }); renderAll(); } }, `← ${prev.id}`) : h('span'),
+      h('button', { class: 'btn', onclick: () => { const d = { ...studyState().done }; if (d[l.id]) delete d[l.id]; else d[l.id] = Date.now(); setStudy({ done: d }); renderAll(); } }, st.done[l.id] ? 'Mark as not done' : 'Mark as done'),
+      next ? h('button', { class: 'btn primary', onclick: () => { setStudy({ open: next.id }); renderAll(); window.scrollTo({ top: 0 }); } }, `Next: ${next.id} ${next.title} →`) : h('span')));
+}
+
+function checkLabel(l, k) {
+  // Labels without results: run the checks on an empty line just for the wording.
+  const r = runChecks({ ...exerciseFor(l, 'x'), measures: exerciseFor(l, 'x').measures }, l);
+  return r[k].label;
+}
+
+function startExercise(l) {
+  const p = inStudyKey(exerciseFor(l, uid()));
+  state.phrases.push(p);
+  save();
+  state.editingId = p.id;
+  clearSelection();
+  renderAll();
+  toast('Write your line here, then press Check my line.');
+}
+
+function checkLesson(l) {
+  const p = exerciseOf(l.id);
+  if (!p) return;
+  const results = runChecks(p, l);
+  checkResults.set(l.id, results);
+  if (results.every((r) => r.ok)) {
+    const d = { ...studyState().done, [l.id]: Date.now() };
+    setStudy({ done: d });
+    toast(`Lesson ${l.id} complete! 🎷`);
+  } else {
+    toast(`${results.filter((r) => !r.ok).length} check(s) to go. Analyse and the coach can help.`);
+  }
+  renderAll();
 }
 
 // ---------------------------------------------------------------- keyboard

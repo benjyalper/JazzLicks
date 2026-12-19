@@ -102,7 +102,9 @@ export function analysePhrase(phrase) {
 
   // Anticipations: a chord tone of the NEW chord struck up to an 8th before
   // the change and still sounding when it arrives.
-  const changes = list.filter((c) => c.tick > 0);
+  // Real changes only: the same chord written again isn't a change.
+  const changes = list.filter((c, k) => c.tick > 0 && k > 0
+    && !(c.chord.root === list[k - 1].chord.root && c.chord.quality === list[k - 1].chord.quality));
   const anticipations = new Set();
   for (let k = 0; k < A.length; k++) {
     const a = A[k];
@@ -748,4 +750,28 @@ export function generateLine(phrase, m, i, ahead, settings, seed) {
     else return { notes, land, steps, route: route.map((c) => chordText(c.chord) + (c.wrap ? ' (bar 1)' : '')), wrap: !!next.wrap };
   }
   return null;
+}
+
+// ---------------------------------------------------------------- facts for the Study checks
+
+/** Every note of a line with its chord, degree and position, plus the Analyse stats. */
+export function lineFacts(phrase) {
+  const list = chordList(phrase);
+  const chordAt = chordAtFn(list);
+  const A = attacks(phrase);
+  const an = analysePhrase(phrase);
+  const notes = A.map((a) => {
+    const c = chordAt(a.tick);
+    const d = c ? deg(a.midi, c) : null;
+    return {
+      ...a,
+      chord: c,
+      degree: d ? d.label : null,
+      chordTone: !!(d && d.chordTone),
+      onBeat: a.tick % BEAT === 0,
+      inScale: c ? scaleOf(c).steps.includes(pc(a.midi - rootPc(c.root))) : false,
+      role: an.roles.get(a.members[0]) || null,
+    };
+  });
+  return { notes, stats: an.stats, changes: list.filter((c) => c.tick > 0) };
 }

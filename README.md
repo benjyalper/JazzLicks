@@ -64,6 +64,30 @@ The landings stay on the changes whatever the rhythm.
 
 The coach and generator treat a lick as a cycle: from the last bar, lines lead back to bar 1's chord. If the lick starts on a chord tone, they land on that exact first note, so Insert fills only to the end of the lick. **▶ Hear** swings the 8ths, like playback; Bossa licks stay straight.
 
+## Study: bebop lines, step by step
+
+The **Study** tab is a course in 10 units and 23 lessons:
+
+1. Time & chord tones
+2. Guide tones
+3. Scales & the chromatic passing note
+4. Approach notes
+5. Enclosures
+6. Arpeggio shapes
+7. Line shape (turns, leaps)
+8. Rhythm & phrasing
+9. Dominant colour (♭9, minor ii–V–i)
+10. Putting it together (12 keys, bebop blues, recording yourself)
+
+Each lesson gives:
+- the idea and what to listen for;
+- an **example** to play, coloured by Analyse;
+- an **exercise** lick with the chords set, for you to write your own line (Analyse and the coach help);
+- **Check my line**, which checks the line against the lesson's goals and marks the lesson done when everything passes;
+- practice steps.
+
+**Study key** at the top keeps the whole course in one key (examples and exercises are transposed, and the "12 keys" steps become optional). Lesson progress is saved on this device; your exercises sync like any lick.
+
 ## Recording yourself (Minus 1)
 
 Each **Minus 1** track has a **● Rec** button. It asks for the microphone, plays a bar of count-in and then loops the track while recording you; press **■ Stop** when you're done. The take appears under the track: listen to it, balance **Track** and **You**, fine-tune the **Timing**, and **Download MP3** (or WAV). Press **⏱** once per device to calibrate: clap (or play a short note) on 10 clicks, and the app measures the delay between the sound leaving the device and your playing coming back in, then lines every take up by it. The track is recorded straight from the app, so use headphones and the microphone only hears you. Takes aren't stored in the app, so download the ones you want to keep. The MP3 encoder is [lamejs](https://github.com/zhuker/lamejs) (LGPL, in `lib/`).
