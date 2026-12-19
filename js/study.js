@@ -258,7 +258,7 @@ export const UNITS = [
         listen: 'how the off-beats lean forward, and how the line never stops for breath.',
         example: { chords: 'Cmaj7 | Cmaj7', notes: 'E4 G4 B4 C5 E5 C5 B4 G4 | E4 G4 B4 C5 E5 G5 E5 C5' },
         checks: [['minNotes', 12], ['eighths', 90], ['allChordTones']],
-        practice: ['Play it along with the band (Bass + Drums on) at 120 bpm, then 160.', 'Turn on Practice → Speed up and stay relaxed as it gets faster.'],
+        practice: ['Play it along with the band (Bass + Drums on) at 120 bpm, then 160.', 'In the exercise\'s settings row, set Practice to Speed up and press ▶: it gets 4 bpm faster each time round. Stay relaxed.'],
       }),
       L({
         id: '1.2', title: 'The four arpeggios', keySig: 'F', exercise: 'Fmaj7 | Dm7 | Gm7 | C7',
@@ -267,7 +267,7 @@ export const UNITS = [
         listen: 'the colour of each chord quality.',
         example: { chords: 'Dm7 | G7 | Cmaj7 | Bm7b5', notes: 'D4 F4 A4 C5 F5 C5 A4 F4 | B3 D4 F4 G4 B4 G4 F4 D4 | E4 G4 B4 C5 E5 C5 B4 G4 | B3 D4 F4 A4 D5 A4 F4 D4' },
         checks: [['allChordTones'], ['minNotes', 24]],
-        practice: ['Write a different inversion in each bar (start on 3, then 5, then 7).', 'Practice → 12 keys: play it in every key.'],
+        practice: ['Write a different inversion in each bar (start on 3, then 5, then 7).', 'In the exercise\'s settings row, set Practice to 12 keys and press ▶: it goes round all 12 keys.'],
       }),
       L({
         id: '1.3', title: 'Chord tones on the beat', keySig: 'C', exercise: 'Dm7 | G7 | Cmaj7 | Cmaj7',
@@ -298,7 +298,7 @@ export const UNITS = [
         listen: 'the arrival on beat 1 of each bar.',
         example: { chords: 'Gm7 | C7 | Fmaj7 | Fmaj7', start: 'D5', gen: { ...PLAIN, into: 'plain', chrom: 'low', shape: 'arpUp' }, seed: 2 },
         checks: [['guideChanges'], ['beatTones', 75], ['minNotes', 20]],
-        practice: ['Use the coach (Analyse on, select a note): look at where your line will land.', 'Practice → 12 keys.'],
+        practice: ['Use the coach (Analyse on, select a note): look at where your line will land.', 'In the exercise\'s settings row, set Practice to 12 keys and press ▶: it goes round all 12 keys.'],
       }),
     ],
   },
@@ -333,7 +333,7 @@ export const UNITS = [
         listen: 'the pull of the half step into the new chord.',
         example: { chords: 'Dm7 | G7 | Cmaj7 | Cmaj7', start: 'A4', gen: { ...PLAIN, into: 'approach', chrom: 'low', shape: 'arpUp' }, seed: 5 },
         checks: [['approaches', 2], ['guideChanges']],
-        practice: ['Do it into the 3rd, then into the 7th of each chord.', 'Practice → 12 keys.'],
+        practice: ['Do it into the 3rd, then into the 7th of each chord.', 'In the exercise\'s settings row, set Practice to 12 keys and press ▶: it goes round all 12 keys.'],
       }),
       L({
         id: '4.2', title: 'From above, and mixing both', keySig: 'F', exercise: 'Gm7 | C7 | Fmaj7 | Fmaj7',
@@ -355,7 +355,7 @@ export const UNITS = [
         listen: 'the little "circling" figure before each new chord.',
         example: { chords: 'Am7 | D7 | Gmaj7 | Gmaj7', start: 'C5', gen: { ...PLAIN, into: 'enclosure', chrom: 'low', shape: 'arpUp' }, seed: 2 },
         checks: [['enclosures', 2], ['guideChanges']],
-        practice: ['Enclose the 3rd of every chord, then the 7th.', 'Practice → 12 keys.'],
+        practice: ['Enclose the 3rd of every chord, then the 7th.', 'In the exercise\'s settings row, set Practice to 12 keys and press ▶: it goes round all 12 keys.'],
       }),
       L({
         id: '5.2', title: 'Enclosures inside the bar', keySig: 'C', exercise: 'Dm7 | G7 | Cmaj7 | Cmaj7',
@@ -452,7 +452,7 @@ export const UNITS = [
         listen: 'the tension on G7 and its release on Cmaj7.',
         example: { chords: 'Dm7 | G7 | Cmaj7 | Cmaj7', notes: 'F4 A4 C5 E5 D5 C5 A4 C5 | B4 D5 F5 Ab5 G5 F5 D5 F5 | E5 C5 G4 E4 D4 E4 G4 B4 | C5/h r/h' },
         checks: [['tension'], ['guideChanges']],
-        practice: ['Try ♭9, then ♯9, then ♭13 on G7.', 'Practice → 12 keys.'],
+        practice: ['Try ♭9, then ♯9, then ♭13 on [[G7]].', 'In the exercise\'s settings row, set Practice to 12 keys and press ▶: it goes round all 12 keys.'],
       }),
       L({
         id: '9.2', title: 'Minor ii–V–i', keySig: 'Eb', exercise: 'Dm7b5 | G7 | Cm7 | Cm7',
@@ -474,7 +474,7 @@ export const UNITS = [
         listen: 'a complete bebop phrase.',
         example: { chords: 'Gm7 | C7 | Fmaj7 | Fmaj7', start: 'Bb4', gen: { breaks: true, breakLevel: 2, leaps: true, rhythm: true, durations: true, durMin: '16', durMax: 'q', into: 'mix', chrom: 'med', shape: 'arpUp' }, seed: 2 },
         checks: [['guideChanges'], ['beatTones', 70], ['approaches', 1], ['phrases', 1]],
-        practice: ['Practice → 12 keys, then Speed up.', 'Copy it to a Minus 1 track and record yourself.'],
+        practice: ['In the exercise\'s settings row, set Practice to 12 keys and press ▶, then set it to Speed up.', 'Copy it to a Minus 1 track and record yourself.'],
       }),
       L({
         id: '10.2', title: 'A bebop blues', keySig: 'F', exercise: 'F7 | Bb7 | F7 | Cm7 F7 | Bb7 | Bb7 | F7 | Am7 D7',
