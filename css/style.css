@@ -711,3 +711,9 @@ button:disabled { cursor: default; opacity: 0.35; }
 .theory-link:hover { opacity: 1; }
 .theory-modal { max-width: 760px; width: calc(100vw - 24px); max-height: calc(100vh - 32px); overflow-y: auto; }
 .theory-modal .theory-chapter { box-shadow: none; border: none; padding: 0; margin: 0; }
+.study-lesson .sl-badge { margin-left: auto; font-size: 12px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.study-learner { font-size: 13.5px; }
+.link-btn { border: none; background: none; color: var(--accent); cursor: pointer; padding: 0; font: inherit; text-decoration: underline; }
+.study-review { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: 14px; }
+.study-review .btn { padding: 4px 10px; font-size: 13px; }
+@media (max-width: 600px) { .study-lesson .sl-badge { display: none; } }

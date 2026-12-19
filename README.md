@@ -86,7 +86,11 @@ Each lesson gives:
 - **Check my line**, which checks the line against the lesson's goals and marks the lesson done when everything passes;
 - practice steps.
 
-**Study key** at the top keeps the whole course in one key (examples and exercises are transposed, and the "12 keys" steps become optional). Lesson progress is saved on this device; your exercises sync like any lick.
+**Study key** at the top keeps the whole course in one key (examples and exercises are transposed, and the "12 keys" steps become optional). Progress syncs with your collection, per **learner name** ("Me" by default, change it at the top of Study). Use the same name on all your devices; anyone sharing the collection picks their own.
+
+Each lesson keeps a **practice log**: days practised, when last, the fastest tempo you've played its exercise at (Speed up passes included) and the keys covered in 12-keys practice. It's shown as a badge on the lesson row and in the lesson. Playing, writing or checking the exercise counts as practice.
+
+Finished lessons you haven't practised for a week show up under **Time to review**.
 
 ## Theory
 

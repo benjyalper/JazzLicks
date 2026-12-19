@@ -29,6 +29,7 @@ const state = {
   tool: { dur: '8', dots: 0, trip: false },
   undo: [], // [{ id, json }]
   deleted: {}, // id -> time deleted (so deletions sync to other devices)
+  study: {}, // course progress per learner (synced): { key: { name, lessons: { id: record } } }
   orderUpdatedAt: 0,
 };
 const cards = new Map(); // id -> { el, host, layout, playBtn, ... }
@@ -156,6 +157,7 @@ function load() {
         state.phrases = data.phrases;
         state.deleted = data.deleted || {};
         state.orderUpdatedAt = data.orderUpdatedAt || 0;
+        state.study = data.study || {};
         rememberSaved();
         return;
       }
@@ -196,7 +198,7 @@ function stampChanges() {
 function writeLocal() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      version: 2, phrases: state.phrases, deleted: state.deleted, orderUpdatedAt: state.orderUpdatedAt,
+      version: 2, phrases: state.phrases, deleted: state.deleted, orderUpdatedAt: state.orderUpdatedAt, study: state.study,
     }));
   } catch (e) {
     toast('Could not save in this browser (storage is full or blocked).');
@@ -215,7 +217,7 @@ function save() {
 
 function syncData() {
   stampChanges();
-  return { phrases: state.phrases, deleted: state.deleted, orderUpdatedAt: state.orderUpdatedAt };
+  return { phrases: state.phrases, deleted: state.deleted, orderUpdatedAt: state.orderUpdatedAt, study: state.study };
 }
 
 // Apply licks merged from another device, re-drawing only what changed.
@@ -228,6 +230,9 @@ function applySynced(data) {
   state.phrases = data.phrases;
   state.deleted = data.deleted;
   state.orderUpdatedAt = data.orderUpdatedAt;
+  const studyChanged = JSON.stringify(state.study) !== JSON.stringify(data.study || {});
+  state.study = data.study || {};
+  if (studyChanged && activeTab === 'study') { rememberSaved(); writeLocal(); return renderAll(); }
   rememberSaved();
   writeLocal();
   if (state.editingId && !byId(state.editingId)) { state.editingId = null; state.sel = null; }
@@ -1313,6 +1318,7 @@ function audition(p, note) {
 // Re-draw after a change. `dirty` = the phrase data changed (needs saving).
 function changed(p, dirty = true) {
   if (dirty) {
+    if (p.category === 'study' && p.lesson && !(lessonRec(p.lesson).days || []).includes(today())) logPractice(p.lesson);
     save();
     if (player.currentId === p.id && player.state === 'paused') player.stop();
   }
@@ -2418,8 +2424,11 @@ function setPlayIcon(btn, st) {
 
 let lastPlayingEl = null;
 function hooksFor(id) {
+  const lessonOf = () => { const p = byId(id); return p && p.category === 'study' && p.lesson ? p : null; };
   return {
     onState: (st) => {
+      const sp = st === 'playing' ? lessonOf() : null;
+      if (sp && (sp.practice || 'off') === 'off') logPractice(sp.lesson, { tempo: sp.tempo, key: sp.keySig });
       const ref = cards.get(id);
       if (!ref) return;
       setPlayIcon(ref.playBtn, st);
@@ -2429,6 +2438,8 @@ function hooksFor(id) {
       }
     },
     onPass: (ps) => {
+      const sp = lessonOf();
+      if (sp && ps.phrase) logPractice(sp.lesson, { tempo: ps.phrase.tempo, key: ps.phrase.keySig });
       const ref = cards.get(id);
       if (!ref) return;
       ref.passBadge.hidden = false;
@@ -2690,6 +2701,67 @@ function setStudy(patch) {
 }
 const checkResults = new Map(); // lesson id -> last results
 
+// Who is studying: progress is kept per learner name, so people who share a
+// collection keep separate progress, and the same name on your phone and
+// laptop shares it.
+const LEARNER_KEY = 'jazzlicks.learner';
+function learnerName() {
+  try { return localStorage.getItem(LEARNER_KEY) || 'Me'; } catch (e) { return 'Me'; }
+}
+const learnerKey = () => learnerName().trim().toLowerCase() || 'me';
+function learner() {
+  const k = learnerKey();
+  if (!state.study[k]) state.study[k] = { name: learnerName(), lessons: {} };
+  return state.study[k];
+}
+const lessonRec = (id) => (state.study[learnerKey()] && state.study[learnerKey()].lessons[id]) || {};
+const isDone = (id) => !!lessonRec(id).done;
+function updateLesson(id, fn) {
+  const L = learner();
+  const rec = { keys: [], days: [], ...(L.lessons[id] || {}) };
+  fn(rec);
+  L.lessons[id] = rec;
+  save();
+}
+function setDone(id, done) {
+  updateLesson(id, (r) => { r.done = done; r.doneAt = Date.now(); });
+}
+const today = () => new Date().toISOString().slice(0, 10);
+// Log practice on a lesson: today's date, and the tempo / key played.
+function logPractice(id, { tempo, key } = {}) {
+  updateLesson(id, (r) => {
+    r.last = Date.now();
+    if (!r.days.includes(today())) r.days = [...r.days, today()];
+    if (tempo) r.maxTempo = Math.max(r.maxTempo || 0, tempo);
+    if (key && !r.keys.includes(key)) r.keys = [...r.keys, key];
+  });
+  // Keep the badges on screen current (without redrawing a playing exercise).
+  document.querySelectorAll(`[data-badge="${id}"]`).forEach((el) => { el.textContent = practiceBadge(id); });
+  document.querySelectorAll(`[data-log="${id}"]`).forEach((el) => { el.textContent = practiceLog(id); });
+}
+// Progress kept on this device before it synced: move it to the learner once.
+function migrateLocalProgress() {
+  const st = studyState();
+  if (!st.done || !Object.keys(st.done).length) return;
+  for (const [id, t] of Object.entries(st.done)) {
+    if (!lessonRec(id).doneAt) updateLesson(id, (r) => { r.done = true; r.doneAt = t; });
+  }
+  setStudy({ done: {} });
+}
+function practiceBadge(id) {
+  const r = lessonRec(id);
+  const parts = [];
+  if (r.maxTempo) parts.push(`♩=${r.maxTempo}`);
+  if (r.keys && r.keys.length > 1) parts.push(`${r.keys.length}/12 keys`);
+  if (r.days && r.days.length) parts.push(`${r.days.length} day${r.days.length > 1 ? 's' : ''}`);
+  if (r.last) parts.push(agoText(r.last));
+  return parts.join(' · ');
+}
+function agoText(t) {
+  const d = Math.floor((Date.now() - t) / 864e5);
+  return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
+}
+
 // A lesson's example or exercise in the study key (if one is chosen).
 function inStudyKey(p) {
   const key = studyState().key;
@@ -2699,8 +2771,16 @@ function inStudyKey(p) {
 const exerciseOf = (lessonId) => state.phrases.find((x) => x.category === 'study' && x.lesson === lessonId);
 
 function renderStudy(list) {
+  migrateLocalProgress();
   const st = studyState();
-  const doneCount = LESSONS.filter((l) => st.done[l.id]).length;
+  const doneCount = LESSONS.filter((l) => isDone(l.id)).length;
+  // Lessons done but not practised for a week: time to review.
+  const stale = LESSONS.filter((l) => isDone(l.id) && Date.now() - (lessonRec(l.id).last || lessonRec(l.id).doneAt || 0) > 7 * 864e5)
+    .sort((a, b) => (lessonRec(a.id).last || 0) - (lessonRec(b.id).last || 0)).slice(0, 4);
+  const changeLearner = () => {
+    const name = prompt('Your name for the course. Use the same name on all your devices; anyone else sharing this collection picks their own.', learnerName());
+    if (name && name.trim()) { try { localStorage.setItem(LEARNER_KEY, name.trim()); } catch (e) { /* ignore */ } renderAll(); }
+  };
   const keySel = h('select', { class: 'study-key', 'aria-label': 'Study key' },
     h('option', { value: 'own', selected: st.key === 'own' }, 'Each lesson in its own key'),
     ...KEY_SIGS.map((k) => h('option', { value: k.key, selected: st.key === k.key }, `Everything in ${k.label.split(' / ')[0]}`)));
@@ -2711,18 +2791,22 @@ function renderStudy(list) {
     h('div', { class: 'study-bar' },
       h('div', { class: 'study-progress' }, h('i', { style: `width:${Math.round((doneCount / LESSONS.length) * 100)}%` })),
       h('span', {}, `${doneCount} of ${LESSONS.length} lessons done`),
-      h('label', { class: 'study-key-wrap' }, 'Study key:', keySel))));
+      h('label', { class: 'study-key-wrap' }, 'Study key:', keySel),
+      h('span', { class: 'study-learner' }, 'Learner: ', h('b', {}, learnerName()), ' ', h('button', { class: 'link-btn', onclick: changeLearner }, 'change'))),
+    stale.length ? h('div', { class: 'study-review' }, h('b', {}, '🔁 Time to review: '),
+      ...stale.map((l) => h('button', { class: 'btn', onclick: () => { setStudy({ open: l.id }); renderAll(); } }, `${l.id} ${l.title} · ${lessonRec(l.id).last ? agoText(lessonRec(l.id).last) : 'not practised yet'}`))) : null));
   for (const u of UNITS) {
-    const done = u.lessons.filter((l) => st.done[l.id]).length;
+    const done = u.lessons.filter((l) => isDone(l.id)).length;
     const unit = h('section', { class: 'study-unit' },
       h('h3', {}, `Unit ${u.id.slice(1)} · ${u.title}`, h('span', { class: 'tab-count' }, `${done}/${u.lessons.length}`)));
     for (const l of u.lessons) {
       const isOpen = st.open === l.id;
       unit.append(h('button', {
-        class: 'study-lesson' + (isOpen ? ' open' : '') + (st.done[l.id] ? ' done' : ''),
+        class: 'study-lesson' + (isOpen ? ' open' : '') + (isDone(l.id) ? ' done' : ''),
         'aria-expanded': isOpen ? 'true' : 'false',
         onclick: () => { setStudy({ open: isOpen ? null : l.id }); renderAll(); },
-      }, h('span', { class: 'sl-mark' }, st.done[l.id] ? '✓' : '○'), h('span', { class: 'sl-id' }, l.id), l.title));
+      }, h('span', { class: 'sl-mark' }, isDone(l.id) ? '✓' : '○'), h('span', { class: 'sl-id' }, l.id), l.title,
+        h('span', { class: 'sl-badge', 'data-badge': l.id }, practiceBadge(l.id))));
       if (isOpen) unit.append(lessonPanel(l, st));
     }
     list.append(unit);
@@ -2788,12 +2872,21 @@ function lessonPanel(l, st) {
       checkList,
       allOk ? h('p', { class: 'study-pass' }, '🎉 Lesson complete!') : null),
     h('div', { class: 'lesson-block' },
-      h('div', { class: 'lb-head' }, h('b', {}, 'Practice')),
+      h('div', { class: 'lb-head' }, h('b', {}, 'Practice'), h('span', { class: 'muted', 'data-log': l.id }, practiceLog(l.id))),
       h('ul', { class: 'study-practice' }, ...l.practice.map((t) => h('li', {}, oneKey && /12 keys|in every key|3 minor keys|B♭ and C/.test(t) ? `(Optional) ${T(t)}` : T(t))))),
     h('div', { class: 'lesson-nav' },
       prev ? h('button', { class: 'btn', onclick: () => { setStudy({ open: prev.id }); renderAll(); } }, `← ${prev.id}`) : h('span'),
-      h('button', { class: 'btn', onclick: () => { const d = { ...studyState().done }; if (d[l.id]) delete d[l.id]; else d[l.id] = Date.now(); setStudy({ done: d }); renderAll(); } }, st.done[l.id] ? 'Mark as not done' : 'Mark as done'),
+      h('button', { class: 'btn', onclick: () => { setDone(l.id, !isDone(l.id)); renderAll(); } }, isDone(l.id) ? 'Mark as not done' : 'Mark as done'),
       next ? h('button', { class: 'btn primary', onclick: () => { setStudy({ open: next.id }); renderAll(); window.scrollTo({ top: 0 }); } }, `Next: ${next.id} ${next.title} →`) : h('span')));
+}
+
+function practiceLog(id) {
+  const r = lessonRec(id);
+  if (!r.days || !r.days.length) return 'Not practised yet: playing, writing or checking the exercise is logged here.';
+  const keys = (r.keys || []).map((k) => k.replace('b', '♭').replace('#', '♯'));
+  return `Practised on ${r.days.length} day${r.days.length > 1 ? 's' : ''}, last ${agoText(r.last)}` +
+    (r.maxTempo ? ` · fastest ♩=${r.maxTempo}` : '') +
+    (keys.length ? ` · keys: ${keys.length}/12 (${keys.join(' ')})` : '');
 }
 
 const rootLabelOf = (k) => k.replace('b', '♭').replace('#', '♯');
@@ -2819,9 +2912,9 @@ function checkLesson(l) {
   if (!p) return;
   const results = runChecks(p, l);
   checkResults.set(l.id, results);
+  logPractice(l.id);
   if (results.every((r) => r.ok)) {
-    const d = { ...studyState().done, [l.id]: Date.now() };
-    setStudy({ done: d });
+    if (!isDone(l.id)) setDone(l.id, true);
     toast(`Lesson ${l.id} complete! 🎷`);
   } else {
     toast(`${results.filter((r) => !r.ok).length} check(s) to go. Analyse and the coach can help.`);

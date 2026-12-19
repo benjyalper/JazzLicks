@@ -61,6 +61,36 @@ async function gh(path, opts = {}, token = config && config.token) {
 
 // ---------------------------------------------------------------- merging
 
+// Study progress: { learnerKey: { name, lessons: { lessonId: record } } }.
+// Records merge field by field, so practising on two devices loses nothing:
+// done/undone follows the latest change, dates and tempo keep the maximum,
+// keys and practice days are combined.
+function mergeLesson(a = {}, b = {}) {
+  const doneSrc = (a.doneAt || 0) >= (b.doneAt || 0) ? a : b;
+  return {
+    done: !!doneSrc.done,
+    doneAt: Math.max(a.doneAt || 0, b.doneAt || 0),
+    last: Math.max(a.last || 0, b.last || 0),
+    maxTempo: Math.max(a.maxTempo || 0, b.maxTempo || 0),
+    keys: [...new Set([...(a.keys || []), ...(b.keys || [])])].sort(),
+    days: [...new Set([...(a.days || []), ...(b.days || [])])].sort().slice(-400),
+  };
+}
+
+export function mergeStudy(a = {}, b = {}) {
+  const out = {};
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const la = a[key] || {};
+    const lb = b[key] || {};
+    const lessons = {};
+    for (const id of new Set([...Object.keys(la.lessons || {}), ...Object.keys(lb.lessons || {})])) {
+      lessons[id] = mergeLesson((la.lessons || {})[id], (lb.lessons || {})[id]);
+    }
+    out[key] = { name: la.name || lb.name || key, lessons };
+  }
+  return out;
+}
+
 export function mergeData(local, remote) {
   const deleted = { ...(remote.deleted || {}) };
   for (const [id, t] of Object.entries(local.deleted || {})) deleted[id] = Math.max(t, deleted[id] || 0);
@@ -95,10 +125,12 @@ export function mergeData(local, remote) {
     phrases,
     deleted,
     orderUpdatedAt: Math.max(local.orderUpdatedAt || 0, remote.orderUpdatedAt || 0),
+    study: mergeStudy(local.study, remote.study),
   };
 }
 
 const sameData = (a, b) => JSON.stringify(a.phrases) === JSON.stringify(b.phrases)
+  && JSON.stringify(a.study || {}) === JSON.stringify(b.study || {})
   && JSON.stringify(a.deleted || {}) === JSON.stringify(b.deleted || {});
 
 // ---------------------------------------------------------------- gist
@@ -129,7 +161,7 @@ async function readGist() {
   if (file.truncated) text = await (await fetch(file.raw_url, { cache: 'no-store' })).text();
   try {
     const data = JSON.parse(text);
-    return { phrases: data.phrases || [], deleted: data.deleted || {}, orderUpdatedAt: data.orderUpdatedAt || 0 };
+    return { phrases: data.phrases || [], deleted: data.deleted || {}, orderUpdatedAt: data.orderUpdatedAt || 0, study: data.study || {} };
   } catch (e) {
     return { phrases: [], deleted: {}, orderUpdatedAt: 0 };
   }
