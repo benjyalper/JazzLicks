@@ -231,7 +231,7 @@ function placeNotes(measures, start, notes) {
 }
 
 function example(base, spec) {
-  const p = { id: `example-${base.id}`, title: 'Example', keySig: base.keySig, tempo: base.tempo || 150, instrument: 'piano', style: 'swing', chords: 'comp', bass: true, drums: true, loop: false, degrees: true, analyse: true, measures: barsOf(spec.chords) };
+  const p = { id: `example-${base.id}`, title: 'Example', keySig: spec.key || base.keySig, tempo: base.tempo || 150, instrument: 'piano', style: 'swing', chords: 'comp', bass: true, drums: true, loop: false, degrees: true, analyse: true, measures: barsOf(spec.chords) };
   if (spec.notes) {
     line(spec.notes).forEach((bar, k) => { if (p.measures[k]) p.measures[k].notes = bar; });
     return p;
@@ -265,7 +265,7 @@ export const UNITS = [
         goal: 'Know maj7, m7, 7 and m7♭5 (ø) arpeggios by ear and under the fingers.',
         text: ['Every chord symbol is a set of four notes: 1, 3, 5, 7. maj7 has a major 3rd and major 7th, m7 a minor 3rd and ♭7, 7 a major 3rd and ♭7, and ø (m7♭5) a minor 3rd, ♭5 and ♭7.', 'Bebop players don\'t only play them from the root: start from the 3rd, 5th or 7th too, up or down.'],
         listen: 'the colour of each chord quality.',
-        example: { chords: 'Dm7 | G7 | Cmaj7 | Bm7b5', notes: 'D4 F4 A4 C5 F5 C5 A4 F4 | B3 D4 F4 G4 B4 G4 F4 D4 | E4 G4 B4 C5 E5 C5 B4 G4 | B3 D4 F4 A4 D5 A4 F4 D4' },
+        example: { key: 'C', chords: 'Dm7 | G7 | Cmaj7 | Bm7b5', notes: 'D4 F4 A4 C5 F5 C5 A4 F4 | B3 D4 F4 G4 B4 G4 F4 D4 | E4 G4 B4 C5 E5 C5 B4 G4 | B3 D4 F4 A4 D5 A4 F4 D4' },
         checks: [['allChordTones'], ['minNotes', 24]],
         practice: ['Write a different inversion in each bar (start on 3, then 5, then 7).', 'In the exercise\'s settings row, set Practice to 12 keys and press ▶: it goes round all 12 keys.'],
       }),
