@@ -409,7 +409,7 @@ export function coach(phrase, m, i, ahead = 'next') {
         why = `Circle the target: the scale note above (${o.detail.above}), the half step below (${o.detail.below}), then ${noteName(L)} on the beat. A classic bebop way into a new chord.`;
       }
       if (next.wrap && next.firstNote !== null && L.midi === next.firstNote) why += ' It leads straight into the first note of the lick.';
-      out.options.push({ title, why, notes: o.notes, land: L, wrap: !!next.wrap });
+      out.options.push({ title, why, notes: o.notes, land: L, wrap: !!next.wrap, kind: o.kind });
     }
     return out;
   }
@@ -423,18 +423,21 @@ export function coach(phrase, m, i, ahead = 'next') {
   const RECIPES = [
     {
       title: 'Guide tones all the way',
+      kind: 'guide',
       intro: 'Lands on a 3rd or 7th at every change, the smoothest way the line allows.',
       pick: (os, from) => best(os.filter((o) => o.land.guide), from, ['fix', 'run', 'approach', 'enclosure'])
         || best(os.filter((o) => o.land.strong), from, ['fix', 'run', 'approach', 'enclosure']),
     },
     {
       title: 'Scale runs, chromatic only where needed',
+      kind: 'scale',
       intro: 'Stays in each chord\'s scale and adds a chromatic passing note only when a landing would otherwise be weak.',
       pick: (os, from) => best(os.filter((o) => (o.kind === 'run' || o.kind === 'fix') && o.land.strong), from, ['run', 'fix'])
         || best(os.filter((o) => o.land.strong), from, ['approach', 'enclosure']),
     },
     {
       title: 'Enclose every change',
+      kind: 'enclosure',
       intro: 'Circles the 3rd or 7th of each new chord (above, half step below, then the target).',
       pick: (os, from) => best(os, from, ['enclosure']) || best(os.filter((o) => o.land.strong), from, ['approach', 'fix', 'run']),
     },
@@ -472,7 +475,7 @@ export function coach(phrase, m, i, ahead = 'next') {
       pos = o.land.midi;
       chord = c.chord;
       t = c.tick + EIGHTH; // the landing note takes an 8th
-      if (last) out.options.push({ title: r.title, why: r.intro, steps, notes, land: o.land, wrap: !!c.wrap });
+      if (last) out.options.push({ title: r.title, why: r.intro, steps, notes, land: o.land, wrap: !!c.wrap, kind: r.kind });
     });
     // Drop a line identical to one already shown.
     const opt = out.options[out.options.length - 1];

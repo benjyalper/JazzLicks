@@ -373,7 +373,7 @@ export const UNITS = [
       L({
         id: '6.1', title: 'From the 3rd: 3-5-7-9', keySig: 'F', exercise: 'Gm7 | C7 | Fmaj7 | Fmaj7',
         goal: 'Start a bar with the arpeggio from the 3rd: 3, 5, 7, 9.',
-        text: ['Playing the arpeggio from the 3rd up to the 9th outlines the chord without the root, which sounds more modern. Over Gm7 that\'s B♭, D, F, A: a B♭maj7 arpeggio.', 'It reaches up high fast, which sets up a long scale coming down.'],
+        text: ['Playing the arpeggio from the 3rd up to the 9th outlines the chord without the root, which sounds more modern. Over [[Gm7]] that\'s [[B♭]], [[D]], [[F]], [[A]]: a [[B♭maj7]] arpeggio.', 'It reaches up high fast, which sets up a long scale coming down.'],
         listen: 'the bright 9th at the top of the arpeggio.',
         example: { chords: 'Gm7 | C7 | Fmaj7 | Fmaj7', notes: 'Bb4 D5 F5 A5 G5 F5 E5 D5 | E5 G5 Bb5 D6 C6 Bb5 A5 G5 | A4 C5 E5 G5 F5 E5 D5 C5 | A4/h r/h' },
         checks: [['arp3579', 2]],
@@ -448,7 +448,7 @@ export const UNITS = [
       L({
         id: '9.1', title: '♭9 on the V7', keySig: 'C', exercise: 'Dm7 | G7 | Cmaj7 | Cmaj7',
         goal: 'Use the ♭9 (or ♯9, ♭13) on the dominant and resolve it by step.',
-        text: ['The V7 chord is where bebop adds spice: ♭9, ♯9 and ♭13. Over G7 the ♭9 is A♭; it wants to fall a half step to G, or resolve to the 5th of C.', 'Keep the tension on the dominant and resolve it when the chord resolves.'],
+        text: ['The V7 chord is where bebop adds spice: ♭9, ♯9 and ♭13. Over [[G7]] the ♭9 is [[A♭]]; it wants to fall a half step to [[G]], or resolve to the 5th of [[C]].', 'Keep the tension on the dominant and resolve it when the chord resolves.'],
         listen: 'the tension on G7 and its release on Cmaj7.',
         example: { chords: 'Dm7 | G7 | Cmaj7 | Cmaj7', notes: 'F4 A4 C5 E5 D5 C5 A4 C5 | B4 D5 F5 Ab5 G5 F5 D5 F5 | E5 C5 G4 E4 D4 E4 G4 B4 | C5/h r/h' },
         checks: [['tension'], ['guideChanges']],
@@ -479,7 +479,7 @@ export const UNITS = [
       L({
         id: '10.2', title: 'A bebop blues', keySig: 'F', exercise: 'F7 | Bb7 | F7 | Cm7 F7 | Bb7 | Bb7 | F7 | Am7 D7',
         goal: 'Eight bars of blues with bebop language.',
-        text: ['The bebop blues adds ii–Vs to the blues: Cm7–F7 into B♭7, Am7–D7 back to the top. Treat each ii–V like the ones you\'ve practised.'],
+        text: ['The bebop blues adds ii–Vs to the blues: [[Cm7]]–[[F7]] into [[B♭7]], [[Am7]]–[[D7]] back to the top. Treat each ii–V like the ones you\'ve practised.'],
         listen: 'how the ii–V vocabulary fits inside the blues.',
         example: { chords: 'F7 | Bb7 | F7 | Cm7 F7 | Bb7 | Bb7 | F7 | Am7 D7', start: 'A4', gen: { breaks: true, breakLevel: 2, leaps: true, rhythm: true, durations: true, durMin: '16', durMax: 'q', into: 'mix', chrom: 'med', shape: 'mixed' }, seed: 3 },
         checks: [['guideChanges'], ['beatTones', 65], ['enclosures', 1], ['phrases', 2]],
@@ -497,6 +497,34 @@ export const UNITS = [
     ],
   },
 ];
+
+// ---------------------------------------------------------------- names in the text
+
+const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+const NAT = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const ACC = { '♭': -1, b: -1, '♯': 1, '#': 1, '': 0 };
+const keyRoot = (k) => ({ letter: k[0], pc: (NAT[k[0]] + ACC[k.slice(1, 2) || '']) % 12 + (NAT[k[0]] + ACC[k.slice(1, 2) || ''] < 0 ? 12 : 0) });
+
+/**
+ * Lesson text in the student's key: names written as [[B♭]] or [[Gm7]] are
+ * moved from the lesson's key to `toKey`, keeping proper spelling.
+ */
+export function inKeyText(text, fromKey, toKey) {
+  return text.replace(/\[\[([^\]]+)\]\]/g, (_, name) => {
+    if (!toKey || toKey === 'own' || toKey === fromKey) return name;
+    const m = name.match(/^([A-G])(♭|♯|b|#)?(.*)$/);
+    if (!m) return name;
+    const a = keyRoot(fromKey);
+    const b = keyRoot(toKey);
+    const steps = (LETTERS.indexOf(b.letter) - LETTERS.indexOf(a.letter) + 7) % 7;
+    const semis = (b.pc - a.pc + 12) % 12;
+    const letter = LETTERS[(LETTERS.indexOf(m[1]) + steps) % 7];
+    let alter = ((NAT[m[1]] + ACC[m[2] || ''] + semis - NAT[letter]) % 12 + 12) % 12;
+    if (alter > 6) alter -= 12;
+    const acc = { '-2': '𝄫', '-1': '♭', 0: '', 1: '♯', 2: '𝄪' }[alter];
+    return `${letter}${acc === undefined ? '' : acc}${m[3]}`;
+  });
+}
 
 export const LESSONS = UNITS.flatMap((u) => u.lessons.map((l) => ({ ...l, unit: u })));
 

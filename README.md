@@ -113,7 +113,7 @@ Interactive parts:
 - the chords of any major or minor key with their functions;
 - playable example lines coloured by Analyse.
 
-Each chapter links to the Study lessons that practise it, and the search box filters chapters.
+Each chapter links to the Study lessons that practise it, and the search box filters chapters. The coach, the line generator and the Analyse scorecard have **📖** buttons that open the matching chapter in a pop-up, without leaving the lick. With a Study key chosen, the note and chord names in the lesson text are transposed into that key too.
 
 ## Recording yourself (Minus 1)
 

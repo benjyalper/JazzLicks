@@ -9,7 +9,7 @@ import { openMic, startCapture, mixTake, encodeWav, encodeMp3, calibrate, stored
 import { STYLES } from './backing.js';
 import { initSync, notifyChange, connect, disconnect, syncNow, syncInfo } from './sync.js';
 import { seedCats, seedCatsNotes, seedOriginals } from './seed.js';
-import { UNITS, LESSONS, exampleFor, exerciseFor, runChecks, chordNames, phraseFrom } from './study.js';
+import { UNITS, LESSONS, exampleFor, exerciseFor, runChecks, phraseFrom, inKeyText } from './study.js';
 import { CHAPTERS, CHORDS, SCALES, INTERVALS, DIATONIC_MAJOR, DIATONIC_MINOR, ROOTS, rootLabel, spell, noteLabel, chapterText, readableRoot } from './theory.js';
 import { analysePhrase, coach, ROLES, noteName, LOOK_AHEAD, generateLine, GEN_DEFAULTS, TICKS, DUR_STEPS } from './analyse.js';
 
@@ -843,6 +843,7 @@ function renderScorecard(ref, analysis) {
       tens ? item('on dominants', tens, 'Tension notes played over 7 chords') : null,
       s.starts ? item('phrases start off the beat', `${s.offStarts}/${s.starts}`, 'Jazz phrases often begin on an "and"') : null),
     h('div', { class: 'sc-legend' },
+      theoryLink('lines'),
       ...Object.values(ROLES).map((r) => h('span', { class: 'sc-key' }, h('i', { style: `background:${r.color}` }), r.label)),
       h('span', { class: 'sc-key' }, h('i', { class: 'arrow' }, '→'), 'Anticipation')));
 }
@@ -871,15 +872,16 @@ function renderCoach(ref, p, isEditing) {
   else if (c.next) plan = `${chordName(c.next.chord)} ${c.next.wrap ? 'comes round again at' : 'arrives at'} ${c.next.slot}: ${c.next.slots === 0 ? 'right after this note' : `${c.next.slots} eighth${c.next.slots === 1 ? '' : 's'} to fill`}.`;
   else plan = `Whole lines through ${c.route.map((r) => chordName(r.chord) + (r.wrap ? ' (bar 1 again)' : '')).join(' → ')}${c.resolution ? ' (the resolution)' : ''}, landing on a chord tone at every change.`;
   const head = h('div', { class: 'coach-head' },
-    h('div', { class: 'coach-top' }, h('b', {}, 'What next?'), h('span', { class: 'muted' }, 'Look ahead:'), aheadSeg),
+    h('div', { class: 'coach-top' }, h('b', {}, 'What next?'), theoryLink('guide'), h('span', { class: 'muted' }, 'Look ahead:'), aheadSeg),
     h('div', {}, `After ${c.note.name} (the ${c.note.degree} of ${chordName(c.note.chord)}), ${c.note.slot}. `, plan));
   const cards = c.options.map((o) => {
     const seq = h('div', { class: 'coach-seq' },
       ...o.notes.map((n) => h('span', { class: 'cn' }, noteName(n))),
       h('span', { class: 'cn-arrow' }, '→'),
       h('span', { class: 'cn land' + (o.land.strong ? ' strong' : ' weak') }, `${noteName(o.land)} `, h('small', {}, o.land.degree)));
+    const topic = { run: 'scales', fix: 'jazzscales', approach: 'lines', enclosure: 'lines', guide: 'guide', scale: 'jazzscales' }[o.kind] || 'lines';
     return h('div', { class: 'coach-opt' },
-      h('div', { class: 'coach-title' }, o.title),
+      h('div', { class: 'coach-title' }, o.title, ' ', theoryLink(topic)),
       seq,
       h('p', { class: 'coach-why' }, o.why),
       o.steps ? h('ol', { class: 'coach-steps' }, ...o.steps.map((st) => h('li', {}, st))) : null,
@@ -950,20 +952,20 @@ function buildGenerator(ref, p, isEditing, ahead, sel) {
   try { line = generateLine(p, state.sel.m, state.sel.i, ahead, S, genSeed); } catch (e) { console.error(e); }
   const atT = h('input', { type: 'checkbox', checked: S.atTargets, onchange: (e) => { setGen({ atTargets: e.target.checked }); rerender(); } });
   const controls = h('div', { class: 'gen-ctls' },
-    h('label', { class: 'gen-ctl' }, h('span', {}, 'Shape'),
+    h('label', { class: 'gen-ctl' }, h('span', {}, 'Shape ', theoryLink('lines')),
       seg([['arpUp', 'Arpeggio ↑ scale ↓'], ['scaleUp', 'Scale ↑ arpeggio ↓'], ['mixed', 'Mixed']], S.shape, 'shape')),
-    h('div', { class: 'gen-ctl' }, h('span', {}, 'Turn after'), num('turnMin', S.turnMin), '–', num('turnMax', S.turnMax), 'notes',
+    h('div', { class: 'gen-ctl' }, h('span', {}, 'Turn after ', theoryLink('lines')), num('turnMin', S.turnMin), '–', num('turnMax', S.turnMax), 'notes',
       h('label', { class: 'check' }, atT, 'or at targets')),
-    h('label', { class: 'gen-ctl' }, h('span', {}, 'Chromatic'), seg([['low', 'Low'], ['med', 'Medium'], ['high', 'High']], S.chrom, 'chrom')),
-    h('label', { class: 'gen-ctl' }, h('span', {}, 'Into changes'),
+    h('label', { class: 'gen-ctl' }, h('span', {}, 'Chromatic ', theoryLink('jazzscales')), seg([['low', 'Low'], ['med', 'Medium'], ['high', 'High']], S.chrom, 'chrom')),
+    h('label', { class: 'gen-ctl' }, h('span', {}, 'Into changes ', theoryLink('lines')),
       seg([['approach', 'Approach'], ['enclosure', 'Enclosure'], ['mix', 'Mix'], ['plain', 'Plain']], S.into, 'into')),
-    h('div', { class: 'gen-ctl' }, h('span', {}, 'Add'),
+    h('div', { class: 'gen-ctl' }, h('span', {}, 'Add ', theoryLink('rhythm')),
       toggle('breaks', 'Breaks', 'Rests that end a phrase; the next one often comes in on an "and"'),
       h('div', { class: 'seg seg-small gen-level' + (S.breaks ? '' : ' off'), role: 'group', 'aria-label': 'How many breaks', title: '1 = a few short breaks … 4 = the most and longest breaks, with short phrases' },
         ...[1, 2, 3, 4].map((lv) => h('button', { class: S.breakLevel === lv ? 'on' : '', disabled: !S.breaks, onclick: () => { setGen({ breakLevel: lv }); rerender(); } }, String(lv)))),
       toggle('leaps', 'Leaps', 'Now and then a jump of a 6th to an octave to a chord tone, answered by turning back'),
       toggle('rhythm', 'Rhythm', 'Triplet turns on the beat, and anticipated landings (struck an 8th early, tied over the change)')),
-    h('div', { class: 'gen-ctl' }, h('span', {}, 'Note lengths'),
+    h('div', { class: 'gen-ctl' }, h('span', {}, 'Note lengths ', theoryLink('time')),
       toggle('durations', 'Durations', 'Mix note lengths within the range, the way bebop uses them (off = all 8ths)'),
       h('span', { class: S.durations ? '' : 'muted' }, 'from'), durSelect('durMin', S.durMin), h('span', { class: S.durations ? '' : 'muted' }, 'to'), durSelect('durMax', S.durMax)));
   const body = line
@@ -985,7 +987,7 @@ function buildGenerator(ref, p, isEditing, ahead, sel) {
       h('ol', { class: 'coach-steps' }, ...line.steps.map((st) => h('li', {}, st))))
     : h('p', { class: 'coach-why' }, 'No line possible from here.');
   return h('div', { class: 'gen' },
-    h('div', { class: 'coach-top' }, h('b', {}, '🎷 Bebop line generator'),
+    h('div', { class: 'coach-top' }, h('b', {}, '🎷 Bebop line generator'), theoryLink('lines'),
       h('span', { class: 'muted' }, ahead === 'next' ? 'into the next chord' : `through ${line && line.route ? line.route.join(' → ') : 'the changes'}`)),
     controls,
     body,
@@ -2729,6 +2731,7 @@ function renderStudy(list) {
 
 function lessonPanel(l, st) {
   const oneKey = st.key && st.key !== 'own';
+  const T = (txt) => inKeyText(txt, l.keySig, st.key); // note and chord names in the study key
   const ex = inStudyKey(exampleFor(l));
   // Example: notation (with Analyse colours) and a play button.
   const exHost = h('div', { class: 'stave-host study-ex' });
@@ -2753,7 +2756,7 @@ function lessonPanel(l, st) {
     exercise = h('div', { class: 'study-exercise' }, buildCard(exPhraseOwn));
   } else {
     exercise = h('div', { class: 'study-exercise empty' },
-      h('p', {}, `Chords: ${chordNames(l)}`),
+      h('p', {}, `Chords: ${inStudyKey(exerciseFor(l, 'x')).measures.map((m) => m.chords.filter(Boolean).map(chordText).join(' ')).join(' | ')}`),
       h('button', { class: 'btn primary', onclick: () => startExercise(l) }, '✎ Start the exercise'));
   }
 
@@ -2769,10 +2772,10 @@ function lessonPanel(l, st) {
   const prev = LESSONS[idx - 1];
   const allOk = results && results.every((r) => r.ok);
   return h('div', { class: 'lesson' },
-    h('p', { class: 'lesson-goal' }, h('b', {}, 'Goal: '), l.goal),
-    ...l.text.map((t) => h('p', {}, t)),
-    h('p', { class: 'muted' }, h('b', {}, 'Listen for: '), l.listen),
-    oneKey ? h('p', { class: 'muted' }, `Examples and exercises are in ${st.key}; note names in the text refer to the lesson's original key (${l.keySig}).`) : null,
+    h('p', { class: 'lesson-goal' }, h('b', {}, 'Goal: '), T(l.goal)),
+    ...l.text.map((t) => h('p', {}, T(t))),
+    h('p', { class: 'muted' }, h('b', {}, 'Listen for: '), T(l.listen)),
+    oneKey && st.key !== l.keySig ? h('p', { class: 'muted' }, `Everything in this lesson is in ${rootLabelOf(st.key)} (your study key).`) : null,
     h('div', { class: 'lesson-block' },
       h('div', { class: 'lb-head' }, playBtn, h('b', {}, 'Example'), h('span', { class: 'muted' }, ' (colours: Analyse)')),
       exHost),
@@ -2786,12 +2789,14 @@ function lessonPanel(l, st) {
       allOk ? h('p', { class: 'study-pass' }, '🎉 Lesson complete!') : null),
     h('div', { class: 'lesson-block' },
       h('div', { class: 'lb-head' }, h('b', {}, 'Practice')),
-      h('ul', { class: 'study-practice' }, ...l.practice.map((t) => h('li', {}, oneKey && /12 keys|in every key|3 minor keys|B♭ and C/.test(t) ? `(Optional) ${t}` : t)))),
+      h('ul', { class: 'study-practice' }, ...l.practice.map((t) => h('li', {}, oneKey && /12 keys|in every key|3 minor keys|B♭ and C/.test(t) ? `(Optional) ${T(t)}` : T(t))))),
     h('div', { class: 'lesson-nav' },
       prev ? h('button', { class: 'btn', onclick: () => { setStudy({ open: prev.id }); renderAll(); } }, `← ${prev.id}`) : h('span'),
       h('button', { class: 'btn', onclick: () => { const d = { ...studyState().done }; if (d[l.id]) delete d[l.id]; else d[l.id] = Date.now(); setStudy({ done: d }); renderAll(); } }, st.done[l.id] ? 'Mark as not done' : 'Mark as done'),
       next ? h('button', { class: 'btn primary', onclick: () => { setStudy({ open: next.id }); renderAll(); window.scrollTo({ top: 0 }); } }, `Next: ${next.id} ${next.title} →`) : h('span')));
 }
+
+const rootLabelOf = (k) => k.replace('b', '♭').replace('#', '♯');
 
 function checkLabel(l, k) {
   // Labels without results: run the checks on an empty line just for the wording.
@@ -2869,9 +2874,8 @@ function playNotes(midis, gap = 220) {
   midis.forEach((m, k) => setTimeout(() => previewNote(m, 'piano'), k * gap));
 }
 
-function theoryDemo(d) {
+function theoryDemo(d, rerender = () => renderAll()) {
   const tp = theoryPrefs();
-  const rerender = () => renderAll();
   if (d.type === 'intervals') {
     return h('table', { class: 'theory-table' },
       h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Half steps'), h('th', {}, 'Interval'), h('th', {}, 'As a chord degree'))),
@@ -2954,7 +2958,12 @@ function renderTheory(list) {
     h('p', { class: 'muted' }, 'The harmony, scales and line-building behind everything in the app. Press ▶ on any example; the explorers work in every key. Each chapter links to the Study lessons that practise it.'),
     h('nav', { class: 'theory-toc' }, ...CHAPTERS.map((c, k) => h('a', { href: `#theory-${c.id}`, onclick: (e) => { e.preventDefault(); const t = document.getElementById(`theory-${c.id}`); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, `${k + 1}. ${c.title}`)))));
   if (!shown.length) list.append(h('div', { class: 'empty' }, h('p', {}, `Nothing in Theory matches “${searchQuery.trim()}”.`)));
-  for (const c of shown) {
+  for (const c of shown) list.append(buildChapter(c));
+}
+
+// One Theory chapter (also used in the pop-up opened from the coach and generator).
+function buildChapter(c, rerender = () => renderAll(), onStudy = null) {
+  {
     const n = CHAPTERS.indexOf(c) + 1;
     const sec = h('section', { class: 'theory-chapter', id: `theory-${c.id}` }, h('h3', {}, `${n}. ${c.title}`));
     for (const b of c.blocks) {
@@ -2964,18 +2973,41 @@ function renderTheory(list) {
         sec.append(h('table', { class: 'theory-table' },
           h('thead', {}, h('tr', {}, ...b.table.head.map((x) => h('th', {}, x)))),
           h('tbody', {}, ...b.table.rows.map((r) => h('tr', {}, ...r.map((x) => h('td', {}, x)))))));
-      } else if (b.demo) sec.append(theoryDemo(b.demo));
+      } else if (b.demo) sec.append(theoryDemo(b.demo, rerender));
       else if (b.study) {
         sec.append(h('div', { class: 'theory-study' }, h('span', { class: 'muted' }, 'Practise it in Study:'),
           ...b.study.map((id) => {
             const l = LESSONS.find((x) => x.id === id);
-            return l ? h('button', { class: 'btn', onclick: () => { setStudy({ open: id }); setTab('study'); } }, `${l.id} ${l.title}`) : null;
+            return l ? h('button', { class: 'btn', onclick: () => { if (onStudy) onStudy(); setStudy({ open: id }); setTab('study'); } }, `${l.id} ${l.title}`) : null;
           })));
       }
     }
-    list.append(sec);
+    return sec;
   }
 }
+
+// Theory chapter in a pop-up, so the coach and generator keep their place.
+function openTheory(id) {
+  const c = CHAPTERS.find((x) => x.id === id);
+  if (!c) return;
+  const back = h('div', { class: 'modal-backdrop', onclick: (e) => { if (e.target === back) back.remove(); } });
+  const box = h('div', { class: 'modal theory-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': c.title });
+  const fill = () => {
+    box.replaceChildren(
+      h('button', { class: 'modal-close', 'aria-label': 'Close', onclick: () => back.remove() }, '×'),
+      buildChapter(c, fill, () => back.remove()),
+      h('div', { class: 'modal-actions' },
+        h('button', { class: 'btn', onclick: () => { back.remove(); setTab('theory'); requestAnimationFrame(() => { const t = document.getElementById(`theory-${c.id}`); if (t) t.scrollIntoView({ block: 'start' }); }); } }, 'Open in the Theory tab'),
+        h('button', { class: 'btn primary', onclick: () => back.remove() }, 'Back')));
+  };
+  fill();
+  back.append(box);
+  document.body.append(back);
+}
+const theoryLink = (id) => {
+  const c = CHAPTERS.find((x) => x.id === id);
+  return h('button', { class: 'theory-link', title: `Theory: ${c ? c.title : ''}`, 'aria-label': `Theory: ${c ? c.title : ''}`, onclick: (e) => { e.stopPropagation(); e.preventDefault(); openTheory(id); } }, '📖');
+};
 
 // ---------------------------------------------------------------- keyboard
 
