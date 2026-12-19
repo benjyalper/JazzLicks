@@ -160,6 +160,13 @@ const CHECKS = {
       return { ok: c >= n, detail: `${c} phrase(s)` };
     },
   },
+  dooDat: {
+    label: (n) => `At least ${n} phrase${n > 1 ? 's' : ''} ending in a doo-dat: a drop of a 4th or more to a short chord tone, then a rest`,
+    run: (f, n) => {
+      const c = dooDats(f).length;
+      return { ok: c >= n, detail: `${c} found` };
+    },
+  },
   anticipation: { label: () => 'An anticipation (a note of the next chord an 8th early, tied over)', run: (f) => ({ ok: f.stats.anticipations >= 1, detail: `${f.stats.anticipations} found` }) },
   triplet: {
     label: () => 'A triplet turn',
@@ -174,6 +181,24 @@ const CHECKS = {
     },
   },
 };
+
+// Phrase endings that are doo-dats: the last note of a phrase is an 8th or
+// shorter, a chord tone, a 4th to an octave below the note before it (with no
+// gap between them), and a rest of an 8th or more follows (or the lick ends).
+function dooDats(f) {
+  const ns = f.notes;
+  const total = f.total;
+  const out = [];
+  ns.forEach((x, k) => {
+    if (k === 0) return;
+    const prev = ns[k - 1];
+    const nextTick = ns[k + 1] ? ns[k + 1].tick : (ns[0].tick + total);
+    const drop = prev.midi - x.midi;
+    if (x.len <= 12 && x.chordTone && drop >= 5 && drop <= 12
+      && x.tick - (prev.tick + prev.len) <= 0 && nextTick - (x.tick + x.len) >= 12) out.push(x);
+  });
+  return out;
+}
 
 // Arpeggio (skips) one way, then scale steps the other way. dir 1: arpeggio
 // up then scale down; dir -1: scale up then arpeggio down.
@@ -440,6 +465,19 @@ export const UNITS = [
         example: { chords: 'Dm7 | G7 | Cmaj7 | Cmaj7', start: 'A4', gen: { ...PLAIN, rhythm: true, shape: 'mixed' }, seed: 11 },
         checks: [['anticipation'], ['triplet']],
         practice: ['Generator: Rhythm on, Durations 16th–quarter: listen, then write your own.'],
+      }),
+      L({
+        id: '8.3', title: 'Doo-dat endings', keySig: 'C', exercise: 'Dm7 | G7 | Cmaj7 | Cmaj7',
+        goal: 'End phrases with a "doo-dat": a drop of a 4th or more to a short chord tone, then a rest.',
+        text: [
+          'Bebop phrases very often finish with two notes that sound like the syllables "doo-dat" (the style was named after this sound: "be-bop"). The "doo" is the last note of the line; the "dat" drops a 4th, a 5th or more to a chord tone (usually the root, 5th or 3rd) and is played short and accented. Then silence.',
+          'Over [[Dm7]], a line that reaches [[D]] can end [[D]] → [[A]] (down a 4th to the 5th). Over [[Cmaj7]], [[C]] → [[G]], or [[A]] → [[E]] (down to the 3rd).',
+          'The "dat" can fall on a beat or on an "and"; on an "and" it sounds more pushed. Keep it short: it\'s the full stop at the end of the sentence, so the rest after it matters as much as the note.',
+        ],
+        listen: 'the clipped last note of each phrase and the space after it.',
+        example: { chords: 'Dm7 | G7 | Cmaj7 | Cmaj7', notes: 'r F4 A4 C5 E5 D5 A4 r | r B4 D5 F5 Ab5 G5 F5 D5 | E5 D5 C5 G4 r/q r B4 | D5 E5 G5 B5 A5 E5 r/q' },
+        checks: [['dooDat', 2], ['phrases', 2]],
+        practice: ['Sing each phrase with the syllables, "…doo-DAT", before you write it.', 'Take a line you wrote in an earlier lesson and end each phrase with a doo-dat.', 'Generator: Breaks on, Doo-dat on: listen to where it puts them.', 'In the exercise\'s settings row, set Practice to 12 keys and press ▶.'],
       }),
     ],
   },

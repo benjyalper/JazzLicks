@@ -492,7 +492,7 @@ export function coach(phrase, m, i, ahead = 'next') {
 
 export const GEN_DEFAULTS = {
   shape: 'arpUp', turnMin: 2, turnMax: 5, atTargets: true, chrom: 'med', into: 'mix',
-  breaks: true, breakLevel: 2, leaps: true, rhythm: true,
+  breaks: true, breakLevel: 2, dooDat: false, leaps: true, rhythm: true,
   durations: true, durMin: '16', durMax: 'q',
 };
 // Breaks per level: chance at each spot, longest rest (8ths), notes before another break.
@@ -541,6 +541,18 @@ function leapFrom(m, chord, dir) {
   for (let d = 8; d <= 12; d++) {
     const x = m + dir * d;
     if (x >= LOW + 3 && x <= HIGH - 5 && iv.includes(pc(x - root))) return x;
+  }
+  return null;
+}
+
+// The "dat" of a doo-dat ending: a root, 5th or 3rd a 4th to a 6th below.
+function datBelow(m, chord) {
+  const root = rootPc(chord.root);
+  const third = ['m7', 'm7b5'].includes(chord.quality) ? 3 : 4;
+  const fifth = chord.quality === 'm7b5' ? 6 : 7;
+  for (const d of [5, 7, 6, 8, 9, 4]) {
+    const x = m - d;
+    if (x >= LOW && [0, third, fifth].includes(pc(x - root))) return x;
   }
   return null;
 }
@@ -671,8 +683,21 @@ export function generateLine(phrase, m, i, ahead, settings, seed) {
       const onBeat = ct % BEAT === 0;
       // A break: a rest that ends the phrase; the next one usually comes in on an "and".
       if (S.breaks && sinceBreak >= BR.gap && remain >= 3 && rand() < BR.p) {
-        let len = 1 + Math.floor(rand() * Math.min(BR.max, remain - 2));
-        if ((ct + len * EIGHTH) % BEAT === 0 && rand() < 0.7) len += len < remain - 2 ? 1 : -1;
+        // Doo-dat: end the phrase with a short chord tone a 4th to a 6th
+        // below the last note, then the rest.
+        const last = notes[notes.length - 1];
+        if (S.dooDat && remain >= 4 && last && !last.rest && !last.trip && rand() < 0.85) {
+          const x = datBelow(pos, chord);
+          if (x !== null) {
+            note(x, 'dat');
+            pos = x;
+            dir = 1; // the next phrase tends to come back up
+            ct += EIGHTH;
+          }
+        }
+        const remain2 = (freeEnd - ct) / EIGHTH;
+        let len = 1 + Math.floor(rand() * Math.max(1, Math.min(BR.max, remain2 - 2)));
+        if ((ct + len * EIGHTH) % BEAT === 0 && rand() < 0.7) len += len < remain2 - 2 ? 1 : -1;
         len = Math.max(1, len);
         // Write the rests the way they're read: quarter rests on the beats, 8ths otherwise.
         for (let at = ct, n = len; n > 0;) {
@@ -776,5 +801,5 @@ export function lineFacts(phrase) {
       role: an.roles.get(a.members[0]) || null,
     };
   });
-  return { notes, stats: an.stats, changes: list.filter((c) => c.tick > 0) };
+  return { notes, stats: an.stats, changes: list.filter((c) => c.tick > 0), total: phrase.measures.length * MEASURE_TICKS };
 }

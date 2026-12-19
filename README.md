@@ -49,6 +49,7 @@ Under the coach, the **🎷 Bebop line generator** writes a line from the select
 
 On/off switches add the rest of the bebop accent:
 - **Breaks (level 1–4):** rests that end a phrase; the next phrase usually comes in on an "and". Level 4 gives the most and longest breaks, with short phrases between them.
+- **Doo-dat:** with Breaks on, most phrases end in a "doo-dat": a short chord tone a 4th to a 6th below the last note, then the rest.
 - **Leaps:** now and then a jump of a 6th to an octave to a chord tone, at a turn or after a break, answered by turning back.
 - **Rhythm:** triplet turns on the beat, and anticipated landings (struck on the "and" before the change and tied over).
 - **Durations, from … to …:** mixes note lengths within the range you set (16th, 8th, quarter, dotted quarter, half) the way bebop uses them:
@@ -66,7 +67,7 @@ The coach and generator treat a lick as a cycle: from the last bar, lines lead b
 
 ## Study: bebop lines, step by step
 
-The **Study** tab is a course in 10 units and 23 lessons:
+The **Study** tab is a course in 10 units and 24 lessons:
 
 1. Time & chord tones
 2. Guide tones
@@ -75,7 +76,7 @@ The **Study** tab is a course in 10 units and 23 lessons:
 5. Enclosures
 6. Arpeggio shapes
 7. Line shape (turns, leaps)
-8. Rhythm & phrasing
+8. Rhythm & phrasing (off-beat starts, anticipations, triplet turns, doo-dat endings)
 9. Dominant colour (♭9, minor ii–V–i)
 10. Putting it together (12 keys, bebop blues, recording yourself)
 

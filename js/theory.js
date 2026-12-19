@@ -251,12 +251,13 @@ export const CHAPTERS = [
     blocks: [
       { ul: [
         'Start phrases on an "and", after a short rest: it gives the line its forward motion. End them on an off-beat, often with a short accented note.',
+        'The "doo-dat" ending: the last note of a phrase drops a 4th or more to a chord tone (root, 5th or 3rd), played short and accented, then a rest. Over Cmaj7: C → G.',
         'Anticipate changes: play the next chord\'s note on the "and" before it and tie it over.',
         'Triplet turns (a quick circle around a note in one beat) and short 16th bursts are ornaments, not the main rhythm.',
         'Breathe: leave space between phrases. Vary phrase lengths (2 bars, 1 bar, 3 bars) and let some phrases cross the bar line or the form.',
         'Develop ideas: repeat a motif, move it to another chord (sequence), answer it (call and response), or vary its rhythm.',
       ] },
-      { study: ['8.1', '8.2'] },
+      { study: ['8.1', '8.2', '8.3'] },
     ],
   },
   {
@@ -283,6 +284,7 @@ export const CHAPTERS = [
         ['Changes', 'the chord progression of a tune'],
         ['Chorus', 'one time through the whole form'],
         ['Comping', 'accompanying with chords, rhythmically'],
+        ['Doo-dat', 'a phrase ending: a drop of a 4th or more to a short, accented chord tone, then a rest'],
         ['Enclosure', 'notes above and below a target before landing on it'],
         ['Guide tones', 'the 3rd and 7th of a chord'],
         ['Head', 'the composed melody of a tune'],

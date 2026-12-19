@@ -917,6 +917,7 @@ const GEN_TAGS = {
   enclosure: { label: 'enclosure', color: '#d6336c' },
   target: { label: 'target', color: '#2b8a3e' },
   leap: { label: 'leap', color: '#1c7ed6' },
+  dat: { label: 'doo-dat', color: '#7048e8' },
 };
 
 function buildGenerator(ref, p, isEditing, ahead, sel) {
@@ -968,6 +969,7 @@ function buildGenerator(ref, p, isEditing, ahead, sel) {
       toggle('breaks', 'Breaks', 'Rests that end a phrase; the next one often comes in on an "and"'),
       h('div', { class: 'seg seg-small gen-level' + (S.breaks ? '' : ' off'), role: 'group', 'aria-label': 'How many breaks', title: '1 = a few short breaks … 4 = the most and longest breaks, with short phrases' },
         ...[1, 2, 3, 4].map((lv) => h('button', { class: S.breakLevel === lv ? 'on' : '', disabled: !S.breaks, onclick: () => { setGen({ breakLevel: lv }); rerender(); } }, String(lv)))),
+      toggle('dooDat', 'Doo-dat', 'End phrases with a "doo-dat": a short chord tone a 4th–6th below, then the break (needs Breaks on)'),
       toggle('leaps', 'Leaps', 'Now and then a jump of a 6th to an octave to a chord tone, answered by turning back'),
       toggle('rhythm', 'Rhythm', 'Triplet turns on the beat, and anticipated landings (struck an 8th early, tied over the change)')),
     h('div', { class: 'gen-ctl' }, h('span', {}, 'Note lengths ', theoryLink('time')),
@@ -987,7 +989,7 @@ function buildGenerator(ref, p, isEditing, ahead, sel) {
           n.tie ? h('span', { class: 'tie' }, '‿') : null))),
         h('span', { class: 'cn-arrow' }, '→'),
         h('span', { class: 'cn land strong' }, `${noteName(line.land)} `, h('small', {}, line.land.degree))),
-      h('div', { class: 'sc-legend' }, ...['arp', 'scale', 'chrom', 'enclosure', 'leap'].map((t) => h('span', { class: 'sc-key' }, h('i', { style: `background:${GEN_TAGS[t].color}` }), GEN_TAGS[t].label)),
+      h('div', { class: 'sc-legend' }, ...['arp', 'scale', 'chrom', 'enclosure', 'leap', ...(S.dooDat && S.breaks ? ['dat'] : [])].map((t) => h('span', { class: 'sc-key' }, h('i', { style: `background:${GEN_TAGS[t].color}` }), GEN_TAGS[t].label)),
         h('span', { class: 'sc-key' }, '𝄾 rest · ³ triplet · small = 16th · ♩ quarter · ♩. dotted quarter · 𝅗𝅥 half · ‿ tied')),
       h('ol', { class: 'coach-steps' }, ...line.steps.map((st) => h('li', {}, st))))
     : h('p', { class: 'coach-why' }, 'No line possible from here.');
