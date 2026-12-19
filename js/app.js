@@ -2692,11 +2692,20 @@ function renderTake(id) {
 
 const STUDY_KEY = 'jazzlicks.study';
 function studyState() {
-  try { return { done: {}, open: '1.1', key: 'own', ...(JSON.parse(localStorage.getItem(STUDY_KEY)) || {}) }; } catch (e) { return { done: {}, open: '1.1', key: 'own' }; }
+  let local;
+  try { local = { done: {}, open: '1.1', key: 'own', ...(JSON.parse(localStorage.getItem(STUDY_KEY)) || {}) }; } catch (e) { local = { done: {}, open: '1.1', key: 'own' }; }
+  // The study key is synced with the learner, so all your devices use the same one.
+  const rec = state.study[learnerKey()];
+  if (rec && rec.prefs && rec.prefs.key) local.key = rec.prefs.key;
+  return local;
 }
 function setStudy(patch) {
   const next = { ...studyState(), ...patch };
   try { localStorage.setItem(STUDY_KEY, JSON.stringify(next)); } catch (e) { /* ignore */ }
+  if (patch.key) {
+    learner().prefs = { key: patch.key, at: Date.now() };
+    save();
+  }
   return next;
 }
 const checkResults = new Map(); // lesson id -> last results
@@ -2741,6 +2750,12 @@ function logPractice(id, { tempo, key } = {}) {
 }
 // Progress kept on this device before it synced: move it to the learner once.
 function migrateLocalProgress() {
+  // A study key chosen on this device before it synced: share it once.
+  try {
+    const local = JSON.parse(localStorage.getItem(STUDY_KEY)) || {};
+    const rec = state.study[learnerKey()];
+    if (local.key && local.key !== 'own' && !(rec && rec.prefs)) { learner().prefs = { key: local.key, at: Date.now() }; save(); }
+  } catch (e) { /* ignore */ }
   const st = studyState();
   if (!st.done || !Object.keys(st.done).length) return;
   for (const [id, t] of Object.entries(st.done)) {
@@ -2859,7 +2874,9 @@ function lessonPanel(l, st) {
     h('p', { class: 'lesson-goal' }, h('b', {}, 'Goal: '), T(l.goal)),
     ...l.text.map((t) => h('p', {}, T(t))),
     h('p', { class: 'muted' }, h('b', {}, 'Listen for: '), T(l.listen)),
-    oneKey && st.key !== l.keySig ? h('p', { class: 'muted' }, `Everything in this lesson is in ${rootLabelOf(st.key)} (your study key).`) : null,
+    h('p', { class: 'lesson-key' }, oneKey
+      ? `Key: ${rootLabelOf(st.key)} (your study key)`
+      : `Key: ${rootLabelOf(exampleFor(l).keySig)}${exampleFor(l).keySig !== l.keySig ? ` for the example, ${rootLabelOf(l.keySig)} for the exercise` : ''} (each lesson in its own key). To study everything in one key, change "Study key" at the top.`),
     h('div', { class: 'lesson-block' },
       h('div', { class: 'lb-head' }, playBtn, h('b', {}, 'Example'), h('span', { class: 'muted' }, ' (colours: Analyse)')),
       exHost),

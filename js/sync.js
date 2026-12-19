@@ -86,7 +86,11 @@ export function mergeStudy(a = {}, b = {}) {
     for (const id of new Set([...Object.keys(la.lessons || {}), ...Object.keys(lb.lessons || {})])) {
       lessons[id] = mergeLesson((la.lessons || {})[id], (lb.lessons || {})[id]);
     }
-    out[key] = { name: la.name || lb.name || key, lessons };
+    // Course settings (e.g. the study key): the latest choice wins.
+    const pa = la.prefs || {};
+    const pb = lb.prefs || {};
+    const prefs = (pa.at || 0) >= (pb.at || 0) ? pa : pb;
+    out[key] = { name: la.name || lb.name || key, lessons, ...(prefs.at ? { prefs } : {}) };
   }
   return out;
 }
