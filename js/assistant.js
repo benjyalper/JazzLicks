@@ -759,7 +759,10 @@ function cloudSpeak(text, voice, onDone, report) {
 }
 
 // report(msg) is optional: the Test button uses it to show what happened.
+let musicOn = false;
 function speak(text, onDone, report) {
+  // Music is playing: stay quiet (the reply is on screen).
+  if (musicOn && !report) { if (onDone) onDone(); return; }
   const v = studioVoice();
   if (v) { cloudSpeak(text, v, onDone, report); return; }
   deviceSpeak(text, onDone, report);
@@ -848,7 +851,8 @@ function startConvo() {
   convo = { state: 'idle', rec: null, base: 0, seen: 0 };
   panel.classList.add('convo');
   panel.querySelector('.chat-status').hidden = false;
-  listenConvo();
+  setConvoState('listening');
+  micOn(true);
 }
 
 function stopConvo(note) {
@@ -856,7 +860,7 @@ function stopConvo(note) {
   const c = convo;
   convo = null;
   clearTimeout(c.timer);
-  clearTimeout(c.startTimer);
+  clearTimeout(c.watch);
   if (c.rec) { c.rec.onend = null; c.rec.onerror = null; try { c.rec.abort(); } catch (e) { /* ignore */ } }
   stopSpeech();
   panel.classList.remove('convo', 'listening');
@@ -868,9 +872,8 @@ function stopConvo(note) {
 // The microphone stays on for the whole conversation: iPhone won't let a page
 // turn it back on without a tap. While Claude thinks or speaks, what it hears
 // is ignored (so it doesn't answer itself).
-function micOn() {
-  if (!convo) return;
-  if (convo.rec) return; // already on
+function micOn(byTap = false) {
+  if (!convo || convo.rec) return;
   const input = panel.querySelector('.chat-input');
   const r = new Recognition();
   convo.rec = r;
@@ -881,22 +884,30 @@ function micOn() {
   r.continuous = true;
   let alive = false;
   const live = () => {
-    if (alive || !convo || convo.rec !== r) return;
+    if (!convo || convo.rec !== r) return;
     alive = true;
-    convo.everOn = true;
-    clearTimeout(convo.startTimer);
-    if (convo.state === 'tap' || convo.state === 'idle') setConvoState('listening');
+    clearTimeout(convo.watch);
+    if (convo.state === 'tap') setConvoState('listening');
   };
   r.onstart = live;
   r.onaudiostart = live;
+  r.onspeechstart = live;
   r.onresult = (e) => {
-    live();
     if (!convo || convo.rec !== r) return;
+    live();
     convo.seen = e.results.length;
     if (convo.state !== 'listening') return; // thinking or speaking: ignore
-    let text = '';
-    for (let k = convo.base; k < e.results.length; k++) text += `${e.results[k][0].transcript} `;
-    text = text.replace(/\s+/g, ' ').trim();
+    // Some phones repeat earlier words in later results: keep the longest version of each.
+    const pieces = [];
+    for (let k = convo.base; k < e.results.length; k++) {
+      const t = (e.results[k][0]?.transcript || '').trim();
+      if (!t) continue;
+      const last = pieces[pieces.length - 1];
+      if (last !== undefined && t.toLowerCase().startsWith(last.toLowerCase())) pieces[pieces.length - 1] = t;
+      else if (last !== undefined && last.toLowerCase().startsWith(t.toLowerCase())) continue;
+      else pieces.push(t);
+    }
+    const text = pieces.join(' ').replace(/\s+/g, ' ').trim();
     if (!text) return;
     input.value = text;
     input.dispatchEvent(new Event('input'));
@@ -907,31 +918,29 @@ function micOn() {
     if (!convo || convo.rec !== r) return;
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
       convo.rec = null;
-      if (!alive && !convo.everOn) stopConvo('Microphone access was blocked. Allow it in the browser settings, then tap 🎧.');
+      if (byTap && !convo.everOn) stopConvo('Microphone access was blocked. Allow it for this site (Settings → Safari → Microphone), then tap 🎧.');
       else needTap();
     }
   };
-  // The browser ended it (silence, time limit, or a phone call): go on.
+  // The browser ended it (silence, time limit, a sound playing): go on.
   r.onend = () => {
     if (!convo || convo.rec !== r) return;
     convo.rec = null;
-    if (convo.state === 'listening' && input.value.trim()) { submitConvo(); }
-    if (convo && convo.state === 'listening') setTimeout(() => { if (convo && !convo.rec && convo.state === 'listening') tryMic(); }, 300);
+    if (convo.state === 'listening' && input.value.trim()) submitConvo();
+    if (convo && (convo.state === 'listening' || convo.state === 'tap')) setTimeout(() => { if (convo && !convo.rec) micOn(false); }, 300);
   };
   try {
     audioSession('play-and-record');
     r.start();
+    convo.everOn = true;
   } catch (e) {
     convo.rec = null;
     needTap();
     return;
   }
-  // No sign of life: the phone wants a tap first.
-  convo.startTimer = setTimeout(() => { if (convo && convo.rec === r && !alive) { try { r.abort(); } catch (e) { /* ignore */ } convo.rec = null; needTap(); } }, 2500);
-}
-function tryMic() {
-  if (!convo) return;
-  micOn();
+  // Started without a tap and no sign of it working: offer the tap, but keep listening.
+  clearTimeout(convo.watch);
+  if (!byTap) convo.watch = setTimeout(() => { if (convo && convo.rec === r && !alive && convo.state === 'listening') needTap(); }, 4000);
 }
 function needTap() {
   if (!convo) return;
@@ -959,8 +968,8 @@ function listenConvo() {
   const input = panel.querySelector('.chat-input');
   input.value = '';
   input.dispatchEvent(new Event('input'));
-  setConvoState(convo.rec ? 'listening' : 'idle');
-  if (!convo.rec) micOn();
+  setConvoState('listening');
+  if (!convo.rec) micOn(false);
 }
 
 // After a reply: in conversation mode, say it and listen again.
@@ -983,7 +992,12 @@ function interruptConvo() {
   if (convo.state === 'speaking') { stopSpeech(); listenConvo(); }
   else if (convo.state === 'thinking' && stream) stream.abort();
   else if (convo.state === 'listening') submitConvo();
-  else if (convo.state === 'tap' || convo.state === 'idle') { if (convo.rec) { try { convo.rec.abort(); } catch (e) { /* ignore */ } convo.rec = null; } listenConvo(); }
+  else if (convo.state === 'tap' || convo.state === 'idle') {
+    if (convo.rec) { const r = convo.rec; convo.rec = null; r.onend = null; try { r.abort(); } catch (e) { /* ignore */ } }
+    convo.base = convo.seen = 0;
+    setConvoState('listening');
+    micOn(true);
+  }
 }
 
 // ---------------------------------------------------------------- the panel
@@ -1125,7 +1139,7 @@ function buildPanel() {
   input.addEventListener('input', autosize);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } });
   const mic = el('button', { class: 'chat-mic', title: Recognition ? 'Talk (tap again to stop)' : 'Voice input isn\'t available in this browser (try Chrome or Safari)', 'aria-label': 'Talk', disabled: !Recognition, onclick: () => { stopConvo(); listen(input, go); } }, '🎤');
-  const talkBtn = el('button', { class: 'chat-talk', title: Recognition ? 'Conversation: talk hands-free; it sends when you pause and answers aloud' : 'Voice isn\'t available in this browser (try Chrome or Safari)', 'aria-label': 'Conversation mode', disabled: !Recognition, onclick: () => { if (convo) stopConvo(); else { unlockSpeech(); startConvo(); } } }, '🎧');
+  const talkBtn = el('button', { class: 'chat-talk', title: Recognition ? 'Conversation: talk hands-free; it sends when you pause and answers aloud' : 'Voice isn\'t available in this browser (try Chrome or Safari)', 'aria-label': 'Conversation mode', disabled: !Recognition, onclick: () => { if (convo) stopConvo(); else { startConvo(); unlockSpeech(); } } }, '🎧');
   const sendBtn = el('button', { class: 'chat-send', 'aria-label': 'Send', onclick: () => { if (busy) { stream && stream.abort(); } else { unlockSpeech(); go(); } } }, '➤');
 
   const keyInput = el('input', { type: 'password', placeholder: 'sk-ant-…', autocomplete: 'off', value: apiKey(), 'aria-label': 'Anthropic API key' });
@@ -1235,6 +1249,13 @@ function toggle(open) {
 /** Set up the chat button. `api` gives access to the app (see app.js). */
 export function initAssistant(api) {
   app = api;
+  window.addEventListener('jazzlicks:music', (e) => {
+    musicOn = e.detail === 'playing';
+    if (!musicOn) return;
+    const wasSpeaking = convo && convo.state === 'speaking';
+    stopSpeech();
+    if (wasSpeaking) listenConvo();
+  });
   const btn = document.getElementById('chat-btn');
   if (btn) btn.addEventListener('click', () => toggle());
 }

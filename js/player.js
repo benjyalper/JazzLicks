@@ -348,6 +348,11 @@ export function practicePasses(phrase) {
   return [{ phrase, label: null }];
 }
 
+// Tell the rest of the app when music starts and stops (the chat goes quiet while it plays).
+function music(state) {
+  try { window.dispatchEvent(new CustomEvent('jazzlicks:music', { detail: state })); } catch (e) { /* ignore */ }
+}
+
 class Player {
   constructor() {
     this.currentId = null;
@@ -369,6 +374,7 @@ class Player {
     this.currentId = phrase.id;
     this.hooks = hooks;
     this.state = 'loading';
+    music('playing');
     hooks.onState('loading');
     // Build every pass (one, or 12 keys / rising tempos) back to back.
     const passes = practicePasses(phrase);
@@ -401,6 +407,7 @@ class Player {
       ]);
     } catch (e) {
       this.state = 'stopped';
+      music('stopped');
       this.currentId = null;
       hooks.onState('stopped');
       hooks.onError && hooks.onError('Could not load the instrument sounds. Check your internet connection.');
@@ -456,6 +463,7 @@ class Player {
       T.schedule((time) => Tone.getDraw().schedule(() => this.stop(), time), total + 0.4);
     }
     this.state = 'playing';
+    music('playing');
     hooks.onState('playing');
     T.start('+0.05');
   }
@@ -472,6 +480,7 @@ class Player {
     this.releaseAll();
     releaseAudioSession();
     this.state = 'paused';
+    music('stopped');
     this.hooks && this.hooks.onState('paused');
   }
 
@@ -479,6 +488,7 @@ class Player {
     unlockAudio();
     Tone.getTransport().start('+0.02');
     this.state = 'playing';
+    music('playing');
     this.hooks && this.hooks.onState('playing');
   }
 
@@ -490,9 +500,11 @@ class Player {
     this.releaseAll();
     releaseAudioSession();
     const hooks = this.hooks;
+    const was = this.state;
     this.state = 'stopped';
     this.currentId = null;
     this.hooks = null;
+    if (was !== 'stopped') music('stopped');
     if (hooks) {
       hooks.onNote(null);
       hooks.onState('stopped');
