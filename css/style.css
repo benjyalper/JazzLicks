@@ -795,3 +795,5 @@ body.chat-open.chat-mini { padding-right: 0; padding-bottom: var(--chat-h, 0px);
 .chat-voice-details pre { max-height: 220px; overflow: auto; font-size: 11px; white-space: pre-wrap; word-break: break-all; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin: 6px 0; }
 .chat-speak { opacity: 0.55; }
 .chat-speak.on { opacity: 1; }
+.chat-openai[hidden] { display: none; }
+.chat-openai input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }

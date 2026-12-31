@@ -424,6 +424,7 @@ function errorText(err) {
 // silently, inside each tap unlocks speech for the reply that comes later.
 let unlocked = false;
 function unlockSpeech() {
+  if (studioVoice()) unlockAudio();
   const ss = window.speechSynthesis;
   if (!ss || ss.speaking || ss.pending) return;
   try {
@@ -549,7 +550,7 @@ function voiceLang(text = '') {
 function listen(input, onDone) {
   if (!Recognition) return;
   if (rec) { rec.stop(); return; }
-  if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) window.speechSynthesis.cancel();
+  stopSpeech();
   unlockSpeech();
   rec = new Recognition();
   rec.lang = voiceLang();
@@ -633,8 +634,124 @@ function bestVoice(lang) {
   return same[0] || null;
 }
 
+// ---------------------------------------------------------------- studio voices (OpenAI)
+// The same four natural voices on every device. The OpenAI key stays in this
+// browser, like the Claude key: never synced or shared.
+const OPENAI_STORE = 'jazzlicks.openaiKey';
+const STUDIO = [['nova', 'Nova', 'female'], ['shimmer', 'Shimmer', 'female'], ['onyx', 'Onyx', 'male'], ['ash', 'Ash', 'male']];
+const openaiKey = () => { try { return localStorage.getItem(OPENAI_STORE) || ''; } catch (e) { return ''; } };
+// The chosen studio voice id, or '' for the device's own voices.
+function studioVoice() {
+  const v = prefs().voice || '';
+  if (v.startsWith('studio:')) return openaiKey() ? v.slice(7) : '';
+  if (!v && openaiKey()) return 'nova'; // a key and no choice yet: use the studio voice
+  return '';
+}
+
+// One <audio> element, unlocked by a tap, so iPhone lets it play later replies.
+let player = null;
+let cloud = null; // the reply being spoken: { aborts, stopped }
+const SILENT = 'data:audio/mpeg;base64,//NAxAAAAANIAAAAAExBTUUDAAkIAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/80LEAAAAA0gAAAAATEFNRQMACQgABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/80DEAAAAA0gAAAAATEFNRQMACQgABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP/zQsQAAAADSAAAAABMQU1FAwAJCAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP/zQMQAAAADSAAAAABMQU1FAwAJCAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//NCxAAAAANIAAAAAExBTUUDAAkIAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//NAxAAAAANIAAAAAExBTUUDAAkIAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/80LEAAAAA0gAAAAATEFNRQMACQgABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+function audioEl() {
+  if (!player) { player = new Audio(); player.preload = 'auto'; player.setAttribute('playsinline', ''); }
+  return player;
+}
+function unlockAudio() {
+  const a = audioEl();
+  if (cloud && !cloud.stopped) return; // speaking: leave it
+  try { a.src = SILENT; a.volume = 0; const p = a.play(); if (p) p.then(() => { a.pause(); a.volume = 1; }).catch(() => { a.volume = 1; }); } catch (e) { /* ignore */ }
+}
+function stopSpeech() {
+  if (cloud) { cloud.stopped = true; cloud.aborts.forEach((c) => c.abort()); if (cloud.finish) cloud.finish(); cloud = null; }
+  if (player) { player.pause(); player.removeAttribute('src'); }
+  const ss = window.speechSynthesis;
+  if (ss && (ss.speaking || ss.pending)) ss.cancel();
+}
+
+// Speech in pieces of a sentence or two: the first starts playing while the rest are made.
+function chunks(text) {
+  const parts = (text.match(/[^.!?;:\n]+[.!?;:]*\s*/g) || [text]).map((x) => x.trim()).filter(Boolean);
+  const out = [];
+  for (const p of parts) {
+    if (out.length && out[out.length - 1].length + p.length < (out.length === 1 ? 120 : 400)) out[out.length - 1] += ` ${p}`;
+    else out.push(p);
+  }
+  return out;
+}
+async function ttsFetch(input, voice, signal) {
+  const res = await fetch('https://api.openai.com/v1/audio/speech', {
+    method: 'POST',
+    signal,
+    headers: { Authorization: `Bearer ${openaiKey()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'gpt-4o-mini-tts', voice, input, response_format: 'mp3', instructions: 'A warm, relaxed jazz teacher talking with a student: natural, friendly and clear, at a conversational pace. Read chord names the way musicians say them.' }),
+  });
+  if (!res.ok) {
+    let msg = `${res.status}`;
+    try { const j = await res.json(); msg = j.error?.message || msg; } catch (e) { /* ignore */ }
+    const err = new Error(res.status === 401 ? 'The OpenAI key was not accepted. Check it in ⚙.' : res.status === 429 ? `OpenAI: ${msg}` : `OpenAI voice error: ${msg}`);
+    err.status = res.status;
+    throw err;
+  }
+  return URL.createObjectURL(await res.blob());
+}
+function cloudSpeak(text, voice, onDone, report) {
+  stopSpeech();
+  const pieces = chunks(plain(text));
+  const me = { aborts: [], stopped: false };
+  cloud = me;
+  let done = false;
+  me.finish = () => { if (!done) { done = true; if (cloud === me) cloud = null; if (onDone) onDone(); } };
+  if (!pieces.length) { me.finish(); return; }
+  // Ask for all pieces at once, two at a time ahead of what is playing.
+  const urls = pieces.map(() => null);
+  const get = (k) => {
+    if (urls[k]) return urls[k];
+    const c = new AbortController();
+    me.aborts.push(c);
+    urls[k] = ttsFetch(pieces[k], voice, c.signal);
+    return urls[k];
+  };
+  const a = audioEl();
+  const play = async (k) => {
+    if (me.stopped) return;
+    if (k >= pieces.length) { me.finish(); return; }
+    if (k + 1 < pieces.length) get(k + 1);
+    let url;
+    try { url = await get(k); } catch (e) {
+      if (me.stopped || e.name === 'AbortError') return;
+      if (report) report(`${e.message} Using this device's voice instead.`);
+      else addBubble('note', `${e.message} Using this device's voice for now.`);
+      cloud = null;
+      deviceSpeak(pieces.slice(k).join(' '), onDone, report);
+      done = true;
+      return;
+    }
+    if (me.stopped) return;
+    a.src = url;
+    a.volume = 1;
+    a.playbackRate = prefs().rate || 1;
+    a.onended = () => { URL.revokeObjectURL(url); play(k + 1); };
+    a.onerror = () => { URL.revokeObjectURL(url); play(k + 1); };
+    try {
+      await a.play();
+      if (k === 0 && report) report(`Speaking with ${STUDIO.find((x) => x[0] === voice)?.[1] || voice}…`);
+    } catch (e) {
+      if (report) report('iPhone blocked the sound. Tap ▶ Test or 🔊 once, then try again.');
+      else addBubble('note', 'Tap 🔊 once to let the chat speak (the phone blocked the sound).');
+      me.finish();
+    }
+  };
+  play(0);
+}
+
 // report(msg) is optional: the Test button uses it to show what happened.
 function speak(text, onDone, report) {
+  const v = studioVoice();
+  if (v) { cloudSpeak(text, v, onDone, report); return; }
+  deviceSpeak(text, onDone, report);
+}
+
+function deviceSpeak(text, onDone, report) {
   let done = false;
   let guard = null;
   const finish = () => { if (!done) { done = true; clearTimeout(guard); if (onDone) onDone(); } };
@@ -725,7 +842,7 @@ function stopConvo(note) {
   convo = null;
   clearTimeout(c.timer);
   if (c.rec) { c.rec.onend = null; try { c.rec.abort(); } catch (e) { /* ignore */ } }
-  window.speechSynthesis && window.speechSynthesis.cancel();
+  stopSpeech();
   panel.classList.remove('convo', 'listening');
   delete panel.dataset.convo;
   panel.querySelector('.chat-status').hidden = true;
@@ -735,7 +852,7 @@ function stopConvo(note) {
 function listenConvo() {
   if (!convo || busy) return;
   const input = panel.querySelector('.chat-input');
-  window.speechSynthesis && window.speechSynthesis.cancel();
+  stopSpeech();
   audioSession('play-and-record');
   const r = new Recognition();
   convo.rec = r;
@@ -808,7 +925,7 @@ function afterReply(spoken) {
 // Tap the status line: interrupt the reply, or stop the request, and listen.
 function interruptConvo() {
   if (!convo) return;
-  if (convo.state === 'speaking') { window.speechSynthesis && window.speechSynthesis.cancel(); listenConvo(); }
+  if (convo.state === 'speaking') { stopSpeech(); listenConvo(); }
   else if (convo.state === 'thinking' && stream) stream.abort();
   else if (convo.state === 'listening' && convo.submit) { clearTimeout(convo.timer); convo.submit(); } // send now
 }
@@ -891,30 +1008,35 @@ function openSettings(needKey = false) {
   box.querySelector('input[type=password]').focus();
 }
 
-// Settings: choose the voice (best ones first) and hear it.
+// Settings: studio voices (the same everywhere) or this device's own, and a test.
 function voicePicker() {
   const sel = el('select', { 'aria-label': 'Voice' });
   const rate = el('select', { 'aria-label': 'Speed', onchange: (e) => setPrefs({ rate: Number(e.target.value) }) },
     ...[[0.9, 'Slower'], [1, 'Normal'], [1.1, 'Faster'], [1.25, 'Fast']].map(([v, t]) => el('option', { value: v, selected: (prefs().rate || 1) === v }, t)));
+  const strip = (n) => n.replace(/\s*\((premium|enhanced|compact)\)/i, '');
+  const keyInput = el('input', { type: 'password', placeholder: 'sk-…', autocomplete: 'off', value: openaiKey(), 'aria-label': 'OpenAI API key',
+    onchange: () => { try { localStorage.setItem(OPENAI_STORE, keyInput.value.trim()); } catch (e) { /* ignore */ } fill(); } });
+  const keyBox = el('label', { class: 'chat-field chat-openai' }, el('span', {}, 'OpenAI API key (for studio voices)'), keyInput,
+    el('span', { class: 'chat-hint' }, 'From platform.openai.com → API keys. About 1–2 cents per minute of speech, billed by OpenAI. It stays in this browser only: not synced or shared.'));
   const fill = () => {
     const lang = voiceLang();
     const want = lang.slice(0, 2).toLowerCase();
     const list = allVoices().filter((v) => v.lang.replace('_', '-').slice(0, 2).toLowerCase() === want)
       .sort((a, b) => voiceScore(b) - voiceScore(a) || a.name.localeCompare(b.name));
-    const best = bestVoice(lang);
+    const chosen = prefs().voice || (openaiKey() ? 'studio:nova' : '');
     sel.innerHTML = '';
-    sel.append(el('option', { value: '' }, best ? `Best available (${best.name.replace(/\\s*\\((premium|enhanced|compact)\\)/i, '')}${voiceQuality(best) ? ` · ${voiceQuality(best)}` : ''})` : 'Best available'));
-    for (const v of list) {
-      const q = voiceQuality(v);
-      const name = v.name.replace(/\s*\((premium|enhanced|compact)\)/i, '');
-      sel.append(el('option', { value: v.voiceURI, selected: prefs().voice === v.voiceURI }, `${name}${q ? ` · ${q}` : ''}${v.lang !== lang ? ` · ${v.lang}` : ''}`));
-    }
+    sel.append(el('optgroup', { label: 'Studio voices: same on every device (OpenAI)' },
+      ...STUDIO.map(([id, name, g]) => el('option', { value: `studio:${id}`, selected: chosen === `studio:${id}` }, `${name} · ${g}`))));
+    const best = bestVoice(lang);
+    sel.append(el('optgroup', { label: "This device's voices (free)" },
+      el('option', { value: 'device', selected: chosen === '' || chosen === 'device' }, best ? `Best available (${strip(best.name)}${voiceQuality(best) ? ` · ${voiceQuality(best)}` : ''})` : 'Best available'),
+      ...list.map((v) => { const q = voiceQuality(v); return el('option', { value: v.voiceURI, selected: chosen === v.voiceURI }, `${strip(v.name)}${q ? ` · ${q}` : ''}${v.lang !== lang ? ` · ${v.lang}` : ''}`); })));
+    keyBox.hidden = !sel.value.startsWith('studio:');
+    if (sel.value.startsWith('studio:') && !openaiKey()) testNote.textContent = 'Add your OpenAI key below to use the studio voices.';
   };
-  sel.addEventListener('change', () => setPrefs({ voice: sel.value }));
-  fill();
+  sel.addEventListener('change', () => { setPrefs({ voice: sel.value === 'device' ? 'device' : sel.value }); fill(); });
   if (window.speechSynthesis) window.speechSynthesis.addEventListener('voiceschanged', fill);
-  // What the browser reports about each voice, to find out which are the good ones.
-  const details = el('details', { class: 'chat-voice-details' }, el('summary', {}, 'Voice details (what this device reports)'));
+  const details = el('details', { class: 'chat-voice-details' }, el('summary', {}, 'Device voice details'));
   details.addEventListener('toggle', () => {
     if (!details.open) return;
     details.querySelectorAll('pre, button').forEach((x) => x.remove());
@@ -923,12 +1045,17 @@ function voicePicker() {
     details.append(el('pre', {}, text), el('button', { class: 'btn ghost', onclick: (e) => { navigator.clipboard?.writeText(text).then(() => { e.target.textContent = 'Copied'; }); } }, 'Copy'));
   });
   const testNote = el('span', { class: 'chat-hint chat-test-note' }, '');
-  const test = el('button', { class: 'btn ghost', onclick: () => { testNote.textContent = 'Starting…'; speak(voiceLang().startsWith('he') ? 'שלום! ככה אני נשמע. בוא נכתוב ליק.' : 'Hi! This is how I sound. Let\'s write a ii–V–I lick in F.', null, (m) => { testNote.textContent = m; }); } }, '▶ Test');
+  const test = el('button', { class: 'btn ghost', onclick: () => {
+    unlockSpeech();
+    testNote.textContent = studioVoice() ? 'Making the voice…' : 'Starting…';
+    speak(voiceLang().startsWith('he') ? 'שלום! ככה אני נשמע. בוא נכתוב ליק.' : 'Hi! This is how I sound. Let\'s write a ii–V–I lick in F.', null, (m) => { testNote.textContent = m; });
+  } }, '▶ Test');
+  fill();
   return el('div', { class: 'chat-field' }, el('span', {}, 'Voice'),
     el('div', { class: 'chat-voice-row' }, sel, rate, test),
     testNote,
-    details,
-    el('span', { class: 'chat-hint' }, 'On iPhone, nicer voices can be added free: Settings → Accessibility → Spoken Content → Voices → English → pick one marked Enhanced or Premium and download it, then reload this page and choose it here.'));
+    keyBox,
+    details);
 }
 
 function buildPanel() {
@@ -949,7 +1076,7 @@ function buildPanel() {
     el('p', { class: 'chat-need', hidden: true }, 'To start, add your Anthropic API key.'),
     el('label', { class: 'chat-field' }, el('span', {}, 'Anthropic API key'), keyInput),
     el('p', { class: 'muted' }, 'Get one at console.anthropic.com → API keys (usage is billed to your Anthropic account). It stays in this browser only: it is not synced or shared with your sync link.'),
-    el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: p.speak, class: 'chat-speak-check', onchange: (e) => { setPrefs({ speak: e.target.checked }); syncSpeak(); if (!e.target.checked) window.speechSynthesis?.cancel(); else unlockSpeech(); } }), 'Read replies aloud'),
+    el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: p.speak, class: 'chat-speak-check', onchange: (e) => { setPrefs({ speak: e.target.checked }); syncSpeak(); if (!e.target.checked) stopSpeech(); else unlockSpeech(); } }), 'Read replies aloud'),
     voicePicker(),
     el('label', { class: 'chat-field' }, el('span', {}, 'Conversation 🎧: send after a pause of'),
       el('select', { onchange: (e) => setPrefs({ pause: Number(e.target.value) }) },
@@ -974,7 +1101,7 @@ function buildPanel() {
     el('header', { class: 'chat-head' },
       el('b', { class: 'chat-title', onclick: () => { if (isMini()) setMini(false); } }, 'Ask JazzLicks'),
       el('span', { class: 'chat-sub' }, 'Claude'),
-      el('button', { class: `chat-icon chat-speak${p.speak ? ' on' : ''}`, title: 'Read replies aloud', 'aria-label': 'Read replies aloud', 'aria-pressed': String(!!p.speak), onclick: (e) => { const on = !prefs().speak; setPrefs({ speak: on }); syncSpeak(); if (on) { unlockSpeech(); speak(voiceLang().startsWith('he') ? 'הקראה פועלת.' : 'Reading replies aloud.'); } else window.speechSynthesis?.cancel(); } }, p.speak ? '🔊' : '🔇'),
+      el('button', { class: `chat-icon chat-speak${p.speak ? ' on' : ''}`, title: 'Read replies aloud', 'aria-label': 'Read replies aloud', 'aria-pressed': String(!!p.speak), onclick: (e) => { const on = !prefs().speak; setPrefs({ speak: on }); syncSpeak(); if (on) { unlockSpeech(); speak(voiceLang().startsWith('he') ? 'הקראה פועלת.' : 'Reading replies aloud.'); } else stopSpeech(); } }, p.speak ? '🔊' : '🔇'),
       el('button', { class: 'chat-icon', title: 'Settings', 'aria-label': 'Settings', onclick: () => { settings.hidden = !settings.hidden; if (!settings.hidden) setMini(false); } }, '⚙'),
       el('button', { class: 'chat-icon chat-size', title: 'Make small: see the app while you chat', 'aria-label': 'Make the chat small', onclick: () => setMini(!isMini()) }, '▾'),
       el('button', { class: 'chat-icon', title: 'Close', 'aria-label': 'Close', onclick: () => toggle(false) }, '✕')),
