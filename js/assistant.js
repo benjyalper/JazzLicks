@@ -582,14 +582,24 @@ function plain(md) {
 // voices on Apple devices, "Natural" voices in Edge, Google voices in Chrome).
 // Pick the best for the language unless the user chose one.
 const allVoices = () => (window.speechSynthesis ? window.speechSynthesis.getVoices() : []);
+// A voice's quality. Apple devices often give two voices the same name
+// ("Ava"); the quality is only in the id, e.g. com.apple.voice.premium.en-US.Ava
+// (older iOS: com.apple.ttsbundle.Samantha-premium = enhanced).
+function voiceQuality(v) {
+  const n = `${v.name} ${v.voiceURI}`.toLowerCase();
+  if (/voice\.premium|\(premium\)/.test(n)) return 'Premium';
+  if (/voice\.enhanced|\(enhanced\)|ttsbundle\.[a-z-]+-premium|enhanced/.test(n)) return 'Enhanced';
+  if (/siri/.test(n)) return 'Siri';
+  if (/natural|neural/.test(n)) return 'Natural';
+  if (/google/.test(n)) return 'Google';
+  if (/compact|super-compact/.test(n)) return 'Compact';
+  return '';
+}
 function voiceScore(v) {
   const n = `${v.name} ${v.voiceURI}`.toLowerCase();
-  let s = 0;
-  if (/premium/.test(n)) s += 60;
-  if (/enhanced|natural|neural|online/.test(n)) s += 50;
-  if (/google/.test(n)) s += 30;
-  if (/siri/.test(n)) s += 40;
-  if (/compact|espeak|robot|\bfred\b|\bralph\b|\bjunior\b|\bkathy\b|zarvox|trinoids|albert|bad news|bells|boing|bubbles|cellos|whisper|wobble|jester|organ|superstar|good news|deranged|hysterical|pipe organ/.test(n)) s -= 80;
+  let s = { Premium: 60, Enhanced: 50, Siri: 45, Natural: 50, Google: 30, Compact: -40, '': 0 }[voiceQuality(v)];
+  if (/online/.test(n)) s += 20;
+  if (/espeak|robot|\bfred\b|\bralph\b|\bjunior\b|\bkathy\b|zarvox|trinoids|albert|bad news|bells|boing|bubbles|cellos|whisper|wobble|jester|organ|superstar|good news|deranged|hysterical|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley/.test(n)) s -= 80;
   if (!v.localService) s += 5; // network voices are usually the better ones
   if (v.default) s += 2;
   return s;
@@ -856,8 +866,12 @@ function voicePicker() {
       .sort((a, b) => voiceScore(b) - voiceScore(a) || a.name.localeCompare(b.name));
     const best = bestVoice(lang);
     sel.innerHTML = '';
-    sel.append(el('option', { value: '' }, best ? `Best available (${best.name})` : 'Best available'));
-    for (const v of list) sel.append(el('option', { value: v.voiceURI, selected: prefs().voice === v.voiceURI }, `${v.name}${v.lang !== lang ? ` · ${v.lang}` : ''}`));
+    sel.append(el('option', { value: '' }, best ? `Best available (${best.name.replace(/\\s*\\((premium|enhanced|compact)\\)/i, '')}${voiceQuality(best) ? ` · ${voiceQuality(best)}` : ''})` : 'Best available'));
+    for (const v of list) {
+      const q = voiceQuality(v);
+      const name = v.name.replace(/\s*\((premium|enhanced|compact)\)/i, '');
+      sel.append(el('option', { value: v.voiceURI, selected: prefs().voice === v.voiceURI }, `${name}${q ? ` · ${q}` : ''}${v.lang !== lang ? ` · ${v.lang}` : ''}`));
+    }
   };
   sel.addEventListener('change', () => setPrefs({ voice: sel.value }));
   fill();
