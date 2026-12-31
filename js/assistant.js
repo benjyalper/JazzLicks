@@ -617,30 +617,49 @@ function bestVoice(lang) {
   return same[0] || null;
 }
 
-function speak(text, onDone) {
+// report(msg) is optional: the Test button uses it to show what happened.
+function speak(text, onDone, report) {
   let done = false;
-  const finish = () => { if (!done) { done = true; clearTimeout(guard); if (onDone) onDone(); } };
   let guard = null;
-  if (!window.speechSynthesis) { finish(); return; }
-  window.speechSynthesis.cancel();
-  audioSession('playback');
+  const finish = () => { if (!done) { done = true; clearTimeout(guard); if (onDone) onDone(); } };
+  const ss = window.speechSynthesis;
+  if (!ss) { if (report) report('This browser has no speech.'); finish(); return; }
+  // Safari on iPhone drops speech that starts in the same moment as cancel():
+  // only cancel when something is actually being said.
+  if (ss.speaking || ss.pending) ss.cancel();
+  if (ss.paused) ss.resume();
   const lang = voiceLang(text);
-  const voice = bestVoice(lang);
-  // Sentence by sentence: long single utterances get cut off in some browsers.
+  let voice = bestVoice(lang);
   const parts = plain(text).match(/[^.!?;:\n]+[.!?;:]*\s*/g) || [plain(text)];
   const list = parts.map((x) => x.trim()).filter(Boolean);
   if (!list.length) { finish(); return; }
-  list.forEach((part, k) => {
-    const u = new SpeechSynthesisUtterance(part);
+  let started = false;
+  const say = (k) => {
+    if (done || k >= list.length) { finish(); return; }
+    const u = new SpeechSynthesisUtterance(list[k]);
     u.lang = voice ? voice.lang : lang;
     if (voice) u.voice = voice;
     u.rate = prefs().rate || 1;
-    if (k === list.length - 1) { u.onend = finish; u.onerror = finish; }
-    window.speechSynthesis.speak(u);
-  });
-  // Some browsers never fire "end": don't wait forever.
+    u.onstart = () => { if (!started) { started = true; if (report) report(`Speaking with ${voice ? voice.name : 'the default voice'}…`); } };
+    // Next sentence on "end", or after a while if the browser never says "end".
+    let moved = false;
+    const next = () => { if (!moved) { moved = true; clearTimeout(t); say(k + 1); } };
+    const t = setTimeout(() => { if (started) next(); }, (list[k].split(/\s+/).length / 2 / (prefs().rate || 1)) * 1000 + 3000);
+    u.onend = next;
+    u.onerror = (e) => {
+      if (e.error === 'interrupted' || e.error === 'canceled') { finish(); return; }
+      // A voice that can't be loaded: try again with the device's default voice.
+      if (voice && !started) { voice = null; if (report) report(`That voice failed (${e.error}); trying the default voice…`); say(k); return; }
+      if (report) report(`No sound: ${e.error}. Check the silent switch and volume.`);
+      finish();
+    };
+    ss.speak(u);
+  };
+  say(0);
+  // Nothing started after a few seconds: say so, and don't wait forever.
+  setTimeout(() => { if (!started && !done && report) report('Nothing played. Check the side silent switch and the volume, then try again.'); }, 3000);
   const words = list.join(' ').split(/\s+/).length;
-  guard = setTimeout(finish, (words / 2.2 / (prefs().rate || 1)) * 1000 + 4000);
+  guard = setTimeout(finish, (words / 2.2 / (prefs().rate || 1)) * 1000 + 6000);
 }
 
 function audioSession(type) {
@@ -761,6 +780,7 @@ function afterReply(spoken) {
   if (convo) {
     if (spoken.trim()) {
       setConvoState('speaking');
+      audioSession('auto');
       speak(spoken, () => { if (convo && convo.state === 'speaking') listenConvo(); });
     } else listenConvo();
     return;
@@ -885,9 +905,11 @@ function voicePicker() {
     const text = `${rows.length} voices\n${rows.join('\n')}`;
     details.append(el('pre', {}, text), el('button', { class: 'btn ghost', onclick: (e) => { navigator.clipboard?.writeText(text).then(() => { e.target.textContent = 'Copied'; }); } }, 'Copy'));
   });
-  const test = el('button', { class: 'btn ghost', onclick: () => speak(voiceLang().startsWith('he') ? 'שלום! ככה אני נשמע. בוא נכתוב ליק.' : 'Hi! This is how I sound. Let\'s write a ii–V–I lick in F.') }, '▶ Test');
+  const testNote = el('span', { class: 'chat-hint chat-test-note' }, '');
+  const test = el('button', { class: 'btn ghost', onclick: () => { testNote.textContent = 'Starting…'; speak(voiceLang().startsWith('he') ? 'שלום! ככה אני נשמע. בוא נכתוב ליק.' : 'Hi! This is how I sound. Let\'s write a ii–V–I lick in F.', null, (m) => { testNote.textContent = m; }); } }, '▶ Test');
   return el('div', { class: 'chat-field' }, el('span', {}, 'Voice'),
     el('div', { class: 'chat-voice-row' }, sel, rate, test),
+    testNote,
     details,
     el('span', { class: 'chat-hint' }, 'On iPhone, nicer voices can be added free: Settings → Accessibility → Spoken Content → Voices → English → pick one marked Enhanced or Premium and download it, then reload this page and choose it here.'));
 }
