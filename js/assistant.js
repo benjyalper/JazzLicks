@@ -628,8 +628,9 @@ function actionChip(name, input, out) {
   };
   const [text, id] = (labels[name] || (() => [name, null]))();
   const chip = el('div', { class: 'chat-chip' }, text,
-    id ? el('button', { class: 'linkish', onclick: () => app.show(id, false) }, 'Show') : null,
-    id ? el('button', { class: 'linkish', onclick: () => app.play(id) }, '▶ Play') : null);
+    id ? el('button', { class: 'linkish', onclick: () => { revealApp(); app.show(id, false); } }, 'Show') : null,
+    id ? el('button', { class: 'linkish', onclick: () => { revealApp(); app.play(id); } }, '▶ Play') : null);
+  if (name === 'show_item' || name === 'get_lesson' && input.show) revealApp();
   const log = panel.querySelector('.chat-log');
   log.append(chip);
   log.scrollTop = log.scrollHeight;
@@ -682,14 +683,52 @@ function buildPanel() {
 
   panel = el('aside', { class: 'chat-panel', 'aria-label': 'Assistant', hidden: true },
     el('header', { class: 'chat-head' },
-      el('b', {}, 'Ask JazzLicks'),
+      el('b', { class: 'chat-title', onclick: () => { if (isMini()) setMini(false); } }, 'Ask JazzLicks'),
       el('span', { class: 'chat-sub' }, 'Claude'),
-      el('button', { class: 'chat-icon', title: 'Settings', 'aria-label': 'Settings', onclick: () => { settings.hidden = !settings.hidden; } }, '⚙'),
+      el('button', { class: 'chat-icon', title: 'Settings', 'aria-label': 'Settings', onclick: () => { settings.hidden = !settings.hidden; if (!settings.hidden) setMini(false); } }, '⚙'),
+      el('button', { class: 'chat-icon chat-size', title: 'Make small: see the app while you chat', 'aria-label': 'Make the chat small', onclick: () => setMini(!isMini()) }, '▾'),
       el('button', { class: 'chat-icon', title: 'Close', 'aria-label': 'Close', onclick: () => toggle(false) }, '✕')),
     settings,
     el('div', { class: 'chat-log', 'aria-live': 'polite' }, emptyNote()),
     el('div', { class: 'chat-bar' }, mic, input, sendBtn));
   document.body.append(panel);
+  // Small mode: keep the page clear of the chat, and keep the chat above the
+  // on-screen keyboard (iPhone).
+  if (window.ResizeObserver) new ResizeObserver(fitPage).observe(panel);
+  if (window.visualViewport) {
+    const lift = () => {
+      const vv = window.visualViewport;
+      const hidden = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      panel.style.bottom = isMini() && hidden > 0 ? `${hidden}px` : '';
+    };
+    window.visualViewport.addEventListener('resize', lift);
+    window.visualViewport.addEventListener('scroll', lift);
+  }
+  if (prefs().mini) setMini(true, false);
+}
+
+const isMini = () => !!panel && panel.classList.contains('mini');
+function fitPage() {
+  const open = panel && !panel.hidden;
+  document.body.classList.toggle('chat-mini', open && isMini());
+  document.body.style.setProperty('--chat-h', open && isMini() ? `${panel.offsetHeight}px` : '0px');
+}
+// Small: a strip at the bottom with the latest messages and the input, the app visible above.
+function setMini(on, remember = true) {
+  panel.classList.toggle('mini', on);
+  const b = panel.querySelector('.chat-size');
+  b.textContent = on ? '▴' : '▾';
+  b.title = on ? 'Make big' : 'Make small: see the app while you chat';
+  b.setAttribute('aria-label', on ? 'Make the chat big' : 'Make the chat small');
+  if (remember) setPrefs({ mini: on });
+  const log = panel.querySelector('.chat-log');
+  log.scrollTop = log.scrollHeight;
+  fitPage();
+}
+// On a narrow screen, shrink the chat when it shows something so you can see it.
+const narrow = () => window.matchMedia('(max-width: 900px)').matches;
+function revealApp() {
+  if (narrow() && !isMini()) setMini(true, false);
 }
 
 function toggle(open) {
@@ -697,6 +736,7 @@ function toggle(open) {
   const on = open ?? panel.hidden;
   panel.hidden = !on;
   document.body.classList.toggle('chat-open', on);
+  fitPage();
   if (on) {
     if (!apiKey()) openSettings(true);
     else panel.querySelector('.chat-input').focus();

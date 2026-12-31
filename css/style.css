@@ -768,3 +768,13 @@ body.chat-open { padding-right: min(420px, 100vw); }
 .chat-panel.listening .chat-mic { background: var(--accent); border-color: var(--accent); color: #fff; animation: chat-pulse 1.2s ease-in-out infinite; }
 @keyframes chat-pulse { 50% { box-shadow: 0 0 0 6px var(--accent-soft); } }
 .lick.flash { outline: 3px solid var(--accent); outline-offset: 2px; transition: outline-color 0.6s; }
+/* Small chat: a strip at the bottom; the app stays visible and usable above it. */
+.chat-panel.mini { top: auto; height: auto; max-height: 50vh; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; box-shadow: 0 -8px 28px rgba(31, 27, 22, 0.16); }
+.chat-panel.mini .chat-head { padding-top: 8px; padding-bottom: 6px; }
+.chat-panel.mini .chat-title { cursor: pointer; }
+.chat-panel.mini .chat-log { flex: none; max-height: 19vh; min-height: 0; padding: 8px 12px; }
+.chat-panel.mini .chat-empty p, .chat-panel.mini .chat-suggest:nth-of-type(n+3) { display: none; }
+.chat-panel.mini .chat-msg { font-size: 14px; }
+.chat-panel.mini .chat-bar { padding-top: 6px; }
+body.chat-open.chat-mini { padding-right: 0; padding-bottom: var(--chat-h, 0px); }
+@media (min-width: 901px) { .chat-panel.mini { right: 16px; bottom: 16px; border: 1px solid var(--line); border-radius: 16px; } body.chat-open.chat-mini { padding-bottom: 0; } }

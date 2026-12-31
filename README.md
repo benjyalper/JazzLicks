@@ -130,6 +130,8 @@ Each chapter links to the Study lessons that practise it, and the search box fil
 - **change** an item (title, group, tempo, style, Practice, Minus 1, its notes) or **transpose** it; the app's Undo takes a change back;
 - **show** and **play** items, and explain any Study lesson in your study key.
 
+**▾ makes the chat small**: a strip at the bottom with the latest messages and the input, so you can see and use the app while you talk (on a phone it shrinks by itself when the assistant shows you something). **▴** makes it big again.
+
 It never deletes anything. It needs your own Anthropic API key (console.anthropic.com → API keys; usage is billed to that account). The key is stored in that browser only and is **not** synced or included in the sync link, so each person and device adds their own. It uses Claude Opus 5.6 (`claude-opus-5-6`), called straight from the page with the Anthropic SDK (`lib/anthropic-sdk.js`, Apache-2.0, loaded only when the chat is first opened).
 
 ## Recording yourself (Minus 1)

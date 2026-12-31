@@ -341,9 +341,10 @@ export const UNITS = [
       L({
         id: '3.2', title: 'The bebop rule: one chromatic note', keySig: 'F', exercise: 'Gm7 | C7 | Fmaj7 | Fmaj7',
         goal: 'Add a chromatic passing note on an off-beat so the chord tones stay on the beats.',
-        text: ['Fix the drifting scale with one extra note: a chromatic step between two scale notes a whole step apart, on the "and". It delays the run by an 8th, so the chord tones are back on the beats.', 'That\'s the "bebop scale" idea, and the answer to "when do I use chromatics?": when you need a chord tone to land on the beat.'],
+        text: ['Fix the drifting scale with one extra note: a chromatic step between two scale notes a whole step apart, on the "and". It delays the run by an 8th, so the chord tones are back on the beats.', 'That\'s the "bebop scale" idea, and the answer to "when do I use chromatics?": when you need a chord tone to land on the beat.',
+          'In the example, a scale run down from the root of [[Gm7]] would put [[E]] and [[C]] on the beats; the extra [[F♯]] between [[G]] and [[F]] puts [[F]], [[D]] and [[B♭]] there instead. Over [[C7]], [[B]] between [[C]] and [[B♭]] does the same: [[C]], [[B♭]], [[G]], [[E]] on the beats. Then the line arpeggiates [[Fmaj7]] and ends.'],
         listen: 'the chromatic note sliding by on the off-beat.',
-        example: { chords: 'Gm7 | C7 | Fmaj7 | Fmaj7', start: 'F5', gen: { ...PLAIN, into: 'plain', chrom: 'high', shape: 'arpUp', turnMin: 4, turnMax: 6 }, seed: 2 },
+        example: { chords: 'Gm7 | C7 | Fmaj7 | Fmaj7', notes: 'G5 F#5 F5 E5 D5 C5 Bb4 A4 | C5 B4 Bb4 A4 G4 F4 E4 G4 | A4 C5 E5 G5 A5 G5 F5 E5 | C5 A4 F4/q r/h' },
         checks: [['chromPassing', 2], ['chromOffBeat'], ['beatTones', 75]],
         practice: ['Descend a scale from the 7th of each chord, adding one chromatic note.', 'The coach\'s "add one chromatic passing note" shows the exact spot.'],
       }),
