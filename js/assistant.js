@@ -876,9 +876,19 @@ function voicePicker() {
   sel.addEventListener('change', () => setPrefs({ voice: sel.value }));
   fill();
   if (window.speechSynthesis) window.speechSynthesis.addEventListener('voiceschanged', fill);
+  // What the browser reports about each voice, to find out which are the good ones.
+  const details = el('details', { class: 'chat-voice-details' }, el('summary', {}, 'Voice details (what this device reports)'));
+  details.addEventListener('toggle', () => {
+    if (!details.open) return;
+    details.querySelectorAll('pre, button').forEach((x) => x.remove());
+    const rows = allVoices().map((v) => `${v.name} | ${v.lang} | ${v.voiceURI} | ${v.localService ? 'local' : 'online'}${v.default ? ' | default' : ''}`);
+    const text = `${rows.length} voices\n${rows.join('\n')}`;
+    details.append(el('pre', {}, text), el('button', { class: 'btn ghost', onclick: (e) => { navigator.clipboard?.writeText(text).then(() => { e.target.textContent = 'Copied'; }); } }, 'Copy'));
+  });
   const test = el('button', { class: 'btn ghost', onclick: () => speak(voiceLang().startsWith('he') ? 'שלום! ככה אני נשמע. בוא נכתוב ליק.' : 'Hi! This is how I sound. Let\'s write a ii–V–I lick in F.') }, '▶ Test');
   return el('div', { class: 'chat-field' }, el('span', {}, 'Voice'),
     el('div', { class: 'chat-voice-row' }, sel, rate, test),
+    details,
     el('span', { class: 'chat-hint' }, 'On iPhone, nicer voices can be added free: Settings → Accessibility → Spoken Content → Voices → English → pick one marked Enhanced or Premium and download it, then reload this page and choose it here.'));
 }
 
