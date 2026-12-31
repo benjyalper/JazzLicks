@@ -503,7 +503,7 @@ async function send(text) {
     stream = null;
     busy = false;
     setBusy(false);
-    if (spoken.trim() && prefs().speak) speak(spoken);
+    afterReply(spoken);
   }
 }
 
@@ -607,20 +607,163 @@ function bestVoice(lang) {
   return same[0] || null;
 }
 
-function speak(text) {
-  if (!window.speechSynthesis) return;
+function speak(text, onDone) {
+  let done = false;
+  const finish = () => { if (!done) { done = true; clearTimeout(guard); if (onDone) onDone(); } };
+  let guard = null;
+  if (!window.speechSynthesis) { finish(); return; }
   window.speechSynthesis.cancel();
+  audioSession('playback');
   const lang = voiceLang(text);
   const voice = bestVoice(lang);
   // Sentence by sentence: long single utterances get cut off in some browsers.
   const parts = plain(text).match(/[^.!?;:\n]+[.!?;:]*\s*/g) || [plain(text)];
-  for (const part of parts.map((x) => x.trim()).filter(Boolean)) {
+  const list = parts.map((x) => x.trim()).filter(Boolean);
+  if (!list.length) { finish(); return; }
+  list.forEach((part, k) => {
     const u = new SpeechSynthesisUtterance(part);
     u.lang = voice ? voice.lang : lang;
     if (voice) u.voice = voice;
     u.rate = prefs().rate || 1;
+    if (k === list.length - 1) { u.onend = finish; u.onerror = finish; }
     window.speechSynthesis.speak(u);
+  });
+  // Some browsers never fire "end": don't wait forever.
+  const words = list.join(' ').split(/\s+/).length;
+  guard = setTimeout(finish, (words / 2.2 / (prefs().rate || 1)) * 1000 + 4000);
+}
+
+function audioSession(type) {
+  try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) { /* not supported */ }
+}
+
+// ---------------------------------------------------------------- conversation mode
+// Hands-free: listen continuously, send after a pause (longer if the sentence
+// sounds unfinished), read the reply aloud, then listen again. The mic is off
+// while the reply is spoken so it doesn't hear itself.
+let convo = null; // { rec, timer, text, state }
+const GO_ON = new Set(['and', 'or', 'but', 'so', 'the', 'a', 'an', 'to', 'of', 'in', 'on', 'over', 'with', 'from', 'into', 'then', 'um', 'uh', 'er', 'erm', 'like', 'because', 'if', 'plus', 'which', 'that', 'than', 'for', 'at', 'by', 'about', 'my', 'your', 'its', 'this', 'these', 'some', 'and then', 'ו', 'של', 'על', 'אז', 'אה', 'אמ', 'עם', 'את', 'ב', 'ל', 'או', 'אבל', 'כי', 'גם']);
+const END_WORDS = /^(stop|stop listening|end|that's all|that is all|bye|goodbye|thanks that's all|עצור|די|תודה זה הכל|ביי)[.!]?$/i;
+
+function waitFor(text) {
+  const base = prefs().pause || 2000;
+  const words = text.toLowerCase().replace(/[.,!?]/g, '').trim().split(/\s+/);
+  const last = words[words.length - 1] || '';
+  const last2 = words.slice(-2).join(' ');
+  if (GO_ON.has(last) || GO_ON.has(last2)) return base + 1800; // sounds unfinished
+  if (words.length < 2) return base + 700;
+  return base;
+}
+
+function setConvoState(state, note = '') {
+  if (!convo) return;
+  convo.state = state;
+  const st = panel.querySelector('.chat-status');
+  const label = { listening: '● Listening… pause to send (tap to send now)', thinking: 'Thinking…', speaking: 'Speaking… tap to interrupt', paused: 'Paused' }[state] || '';
+  st.querySelector('.chat-status-text').textContent = note || label;
+  panel.dataset.convo = state;
+}
+
+function startConvo() {
+  if (!Recognition) return;
+  if (!apiKey()) { openSettings(true); return; }
+  if (rec) rec.stop();
+  convo = { state: 'idle', text: '' };
+  panel.classList.add('convo');
+  panel.querySelector('.chat-status').hidden = false;
+  listenConvo();
+}
+
+function stopConvo(note) {
+  if (!convo) return;
+  const c = convo;
+  convo = null;
+  clearTimeout(c.timer);
+  if (c.rec) { c.rec.onend = null; try { c.rec.abort(); } catch (e) { /* ignore */ } }
+  window.speechSynthesis && window.speechSynthesis.cancel();
+  panel.classList.remove('convo', 'listening');
+  delete panel.dataset.convo;
+  panel.querySelector('.chat-status').hidden = true;
+  if (note) addBubble('note', note);
+}
+
+function listenConvo() {
+  if (!convo || busy) return;
+  const input = panel.querySelector('.chat-input');
+  window.speechSynthesis && window.speechSynthesis.cancel();
+  audioSession('play-and-record');
+  const r = new Recognition();
+  convo.rec = r;
+  convo.text = '';
+  r.lang = voiceLang();
+  r.interimResults = true;
+  r.continuous = true;
+  let finalText = '';
+  const submit = () => {
+    if (!convo || convo.rec !== r) return;
+    const text = input.value.trim();
+    if (!text) return;
+    r.onend = null;
+    try { r.stop(); } catch (e) { /* ignore */ }
+    panel.classList.remove('listening');
+    input.value = '';
+    input.dispatchEvent(new Event('input'));
+    if (END_WORDS.test(text)) { stopConvo('Conversation ended.'); return; }
+    setConvoState('thinking');
+    send(text);
+  };
+  convo.submit = submit;
+  r.onresult = (e) => {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      if (e.results[i].isFinal) finalText += `${e.results[i][0].transcript} `;
+      else interim += e.results[i][0].transcript;
+    }
+    input.value = (finalText + interim).replace(/\s+/g, ' ').trimStart();
+    input.dispatchEvent(new Event('input'));
+    clearTimeout(convo.timer);
+    convo.timer = setTimeout(submit, waitFor(input.value));
+  };
+  r.onerror = (e) => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      stopConvo(convo && convo.state === 'listening' && convo.heard ? 'The browser stopped the microphone. Tap 🎧 to go on.' : 'Microphone access was blocked. Allow it in the browser settings, then tap 🎧.');
+    }
+  };
+  // Browsers end recognition after a while (or after each phrase on some phones): start again.
+  r.onend = () => {
+    if (!convo || convo.rec !== r) return;
+    panel.classList.remove('listening');
+    if (input.value.trim()) { submit(); return; }
+    setTimeout(() => { if (convo && convo.rec === r && convo.state === 'listening') listenConvo(); }, 250);
+  };
+  try {
+    r.start();
+    convo.heard = true;
+    panel.classList.add('listening');
+    setConvoState('listening');
+  } catch (e) {
+    stopConvo('Couldn\'t start the microphone. Tap 🎧 to try again.');
   }
+}
+
+// After a reply: in conversation mode, say it and listen again.
+function afterReply(spoken) {
+  if (convo) {
+    if (spoken.trim()) {
+      setConvoState('speaking');
+      speak(spoken, () => { if (convo && convo.state === 'speaking') listenConvo(); });
+    } else listenConvo();
+    return;
+  }
+  if (spoken.trim() && prefs().speak) speak(spoken);
+}
+
+// Tap the status line: interrupt the reply, or stop the request, and listen.
+function interruptConvo() {
+  if (!convo) return;
+  if (convo.state === 'speaking') { window.speechSynthesis && window.speechSynthesis.cancel(); listenConvo(); }
+  else if (convo.state === 'thinking' && stream) stream.abort();
+  else if (convo.state === 'listening' && convo.submit) { clearTimeout(convo.timer); convo.submit(); } // send now
 }
 
 // ---------------------------------------------------------------- the panel
@@ -727,12 +870,13 @@ function voicePicker() {
 
 function buildPanel() {
   const p = prefs();
-  const input = el('textarea', { class: 'chat-input', rows: 1, dir: 'auto', placeholder: 'Ask, or tap 🎤 and talk…', 'aria-label': 'Message' });
+  const input = el('textarea', { class: 'chat-input', rows: 1, dir: 'auto', placeholder: 'Ask, tap 🎤 to talk, or 🎧 for a conversation…', 'aria-label': 'Message' });
   const go = () => { const t = input.value; input.value = ''; autosize(); send(t); };
   const autosize = () => { input.style.height = 'auto'; input.style.height = `${Math.min(140, input.scrollHeight)}px`; };
   input.addEventListener('input', autosize);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } });
-  const mic = el('button', { class: 'chat-mic', title: Recognition ? 'Talk (tap again to stop)' : 'Voice input isn\'t available in this browser (try Chrome or Safari)', 'aria-label': 'Talk', disabled: !Recognition, onclick: () => listen(input, go) }, '🎤');
+  const mic = el('button', { class: 'chat-mic', title: Recognition ? 'Talk (tap again to stop)' : 'Voice input isn\'t available in this browser (try Chrome or Safari)', 'aria-label': 'Talk', disabled: !Recognition, onclick: () => { stopConvo(); listen(input, go); } }, '🎤');
+  const talkBtn = el('button', { class: 'chat-talk', title: Recognition ? 'Conversation: talk hands-free; it sends when you pause and answers aloud' : 'Voice isn\'t available in this browser (try Chrome or Safari)', 'aria-label': 'Conversation mode', disabled: !Recognition, onclick: () => (convo ? stopConvo() : startConvo()) }, '🎧');
   const sendBtn = el('button', { class: 'chat-send', 'aria-label': 'Send', onclick: () => { if (busy) { stream && stream.abort(); } else go(); } }, '➤');
 
   const keyInput = el('input', { type: 'password', placeholder: 'sk-ant-…', autocomplete: 'off', value: apiKey(), 'aria-label': 'Anthropic API key' });
@@ -742,6 +886,9 @@ function buildPanel() {
     el('p', { class: 'muted' }, 'Get one at console.anthropic.com → API keys (usage is billed to your Anthropic account). It stays in this browser only: it is not synced or shared with your sync link.'),
     el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: p.speak, onchange: (e) => { setPrefs({ speak: e.target.checked }); if (!e.target.checked) window.speechSynthesis?.cancel(); } }), 'Read replies aloud'),
     voicePicker(),
+    el('label', { class: 'chat-field' }, el('span', {}, 'Conversation 🎧: send after a pause of'),
+      el('select', { onchange: (e) => setPrefs({ pause: Number(e.target.value) }) },
+        ...[[1200, '1.2 seconds'], [1600, '1.6 seconds'], [2000, '2 seconds'], [2500, '2.5 seconds'], [3000, '3 seconds']].map(([v, t]) => el('option', { value: v, selected: (prefs().pause || 2000) === v }, t)))),
     el('label', { class: 'chat-field' }, el('span', {}, 'Voice language'),
       el('select', { onchange: (e) => { setPrefs({ lang: e.target.value }); window.speechSynthesis?.dispatchEvent(new Event('voiceschanged')); } },
         ...[['auto', 'Automatic'], ['en-US', 'English'], ['he-IL', 'עברית']].map(([v, t]) => el('option', { value: v, selected: p.lang === v }, t)))),
@@ -767,7 +914,10 @@ function buildPanel() {
       el('button', { class: 'chat-icon', title: 'Close', 'aria-label': 'Close', onclick: () => toggle(false) }, '✕')),
     settings,
     el('div', { class: 'chat-log', 'aria-live': 'polite' }, emptyNote()),
-    el('div', { class: 'chat-bar' }, mic, input, sendBtn));
+    el('div', { class: 'chat-status', hidden: true },
+      el('button', { class: 'chat-status-text', onclick: () => interruptConvo() }, ''),
+      el('button', { class: 'linkish', onclick: () => stopConvo() }, 'End')),
+    el('div', { class: 'chat-bar' }, talkBtn, mic, input, sendBtn));
   document.body.append(panel);
   // Small mode: keep the page clear of the chat, and keep the chat above the
   // on-screen keyboard (iPhone).
@@ -812,6 +962,7 @@ function toggle(open) {
   if (!panel) buildPanel();
   const on = open ?? panel.hidden;
   panel.hidden = !on;
+  if (!on) stopConvo();
   document.body.classList.toggle('chat-open', on);
   fitPage();
   if (on) {
@@ -829,4 +980,4 @@ export function initAssistant(api) {
 }
 
 // For tests.
-export const _internals = { plain, parseBars, describe: (p) => describe(p), RUN, validate, TOOLS, render, viewNote, noteStr };
+export const _internals = { waitFor, plain, parseBars, describe: (p) => describe(p), RUN, validate, TOOLS, render, viewNote, noteStr };

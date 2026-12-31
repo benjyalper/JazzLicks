@@ -782,3 +782,12 @@ body.chat-open.chat-mini { padding-right: 0; padding-bottom: var(--chat-h, 0px);
 .chat-voice-row select:first-child { flex: 1; min-width: 0; }
 .chat-voice-row select { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }
 .chat-hint { font-size: 12px; color: var(--ink-soft); }
+.chat-talk { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--paper); font-size: 17px; cursor: pointer; }
+.chat-talk:disabled { opacity: 0.4; cursor: not-allowed; }
+.chat-panel.convo .chat-talk { background: var(--accent); border-color: var(--accent); }
+.chat-status { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-top: 1px solid var(--line); font-size: 13px; background: var(--paper); }
+.chat-status[hidden] { display: none; }
+.chat-status-text { flex: 1; text-align: start; background: none; border: 0; font: inherit; color: var(--ink-soft); cursor: pointer; padding: 4px 0; }
+.chat-status .linkish { background: none; border: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
+.chat-panel[data-convo='listening'] .chat-status-text { color: var(--accent); font-weight: 700; }
+.chat-panel[data-convo='speaking'] .chat-status-text { color: var(--ink); }
