@@ -245,6 +245,11 @@ const TOOLS = [
     input_schema: { type: 'object', properties: {} },
   },
   {
+    name: 'play_lesson',
+    description: 'Open a Study lesson on screen and play its example line (part "example", the default), or the user\'s own exercise for that lesson (part "exercise"). Use this whenever the user asks to hear or play a lesson\'s example; no need to copy it into Licks.',
+    input_schema: { type: 'object', properties: { id: { type: 'string', description: 'Lesson id, e.g. "3.2"' }, part: { type: 'string', enum: ['example', 'exercise'] } }, required: ['id'] },
+  },
+  {
     name: 'get_lesson',
     description: 'Read a Study lesson (ids 1.1 … 10.3): its text, example line with analysis, checks and practice steps, in the user\'s study key. Without id, lists all lessons.',
     input_schema: { type: 'object', properties: { id: { type: 'string' }, show: { type: 'boolean', description: 'Also open it on screen' } } },
@@ -348,6 +353,14 @@ const RUN = {
     return { shown: p.title, playing: !!play };
   },
   stop_playing() { app.stop(); return { stopped: true }; },
+  async play_lesson({ id, part = 'example' }) {
+    const l = LESSONS.find((x) => x.id === id);
+    if (!l) throw new Error(`No lesson ${id}. Lessons go from 1.1 to 10.3.`);
+    const r = await app.playLesson(l.id, part);
+    if (r === 'none') return { lesson: l.id, playing: false, note: 'The user has not written an exercise for this lesson yet; the lesson is open on screen.' };
+    if (r !== 'playing') throw new Error('Could not find the play button on the lesson page.');
+    return { lesson: l.id, title: l.title, part, playing: true };
+  },
   get_lesson({ id, show }) {
     const key = app.studyKey();
     if (!id) return LESSONS.map((l) => ({ id: l.id, title: l.title, unit: l.unit.title, done: app.lessonDone(l.id) }));
@@ -388,7 +401,7 @@ Write lines the way bebop players do: chord tones on strong beats, scale steps a
 
 When asked to analyse, read the item, then explain in plain words: degrees over each chord, which notes are targets, approaches, enclosures or tensions, how the line moves into each change, and one or two concrete suggestions. Name notes with ♭ and ♯ in your replies.
 
-Replies may be read aloud, so keep them short and conversational: a few sentences, or a short list when listing degrees. No tables, no code blocks, no notation strings unless the user asks for them. After creating or changing something, say in one line what you made and where it is (tab and group), and offer to show or play it. Do not delete anything; if asked, say they can delete it from the item's ⋯ menu. Reply in the language the user writes in.`;
+Replies may be read aloud, so keep them short and conversational: a few sentences, or a short list when listing degrees. No tables, no code blocks, no notation strings unless the user asks for them. After creating or changing something, say in one line what you made and where it is (tab and group), and offer to show or play it. To play a lesson's example (or the user's exercise for a lesson), use play_lesson; "the example" while a lesson is open means that lesson's example. Do not delete anything; if asked, say they can delete it from the item's ⋯ menu. Reply in the language the user writes in.`;
 
 // ---------------------------------------------------------------- the conversation
 
@@ -495,19 +508,20 @@ async function send(text) {
         break;
       }
       messages.push({ role: 'assistant', content: msg.content });
-      const results = uses.map((u) => {
+      const results = [];
+      for (const u of uses) results.push(await (async () => {
         const tool = TOOLS.find((t) => t.name === u.name);
         try {
           if (!tool) throw new Error(`Unknown tool ${u.name}`);
           const bad = validate(tool.input_schema, u.input);
           if (bad) throw new Error(`Invalid input: ${bad}`);
-          const out = RUN[u.name](u.input);
+          const out = await RUN[u.name](u.input);
           actionChip(u.name, u.input, out);
           return { type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(out) };
         } catch (e) {
           return { type: 'tool_result', tool_use_id: u.id, content: e.message || String(e), is_error: true };
         }
-      });
+      })());
       messages.push({ role: 'user', content: results }); // all results of a turn in one message
     }
   } catch (err) {
@@ -1023,6 +1037,7 @@ function actionChip(name, input, out) {
     update_item: () => [`Changed “${out.updated.title}”`, out.updated.id],
     show_item: () => [`Showing “${out.shown}”${out.playing ? ' ▶' : ''}`, null],
     stop_playing: () => ['Stopped', null],
+    play_lesson: () => [`Playing lesson ${out.lesson} ${input.part === 'exercise' ? 'exercise' : 'example'}${out.playing ? ' ▶' : ''}`, null],
     get_item: () => [`Read “${out.title}”`, null],
     list_items: () => [`Looked through ${Array.isArray(out) ? out.length : 0} item(s)`, null],
     get_lesson: () => [input.id ? `Read lesson ${input.id}` : 'Looked at the lessons', null],
@@ -1031,7 +1046,7 @@ function actionChip(name, input, out) {
   const chip = el('div', { class: 'chat-chip' }, text,
     id ? el('button', { class: 'linkish', onclick: () => { revealApp(); app.show(id, false); } }, 'Show') : null,
     id ? el('button', { class: 'linkish', onclick: () => { revealApp(); app.play(id); } }, '▶ Play') : null);
-  if (name === 'show_item' || name === 'get_lesson' && input.show) revealApp();
+  if (name === 'show_item' || name === 'play_lesson' || name === 'get_lesson' && input.show) revealApp();
   const log = panel.querySelector('.chat-log');
   log.append(chip);
   log.scrollTop = log.scrollHeight;

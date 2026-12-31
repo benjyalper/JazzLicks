@@ -2842,7 +2842,7 @@ function lessonPanel(l, st) {
   const ex = inStudyKey(exampleFor(l));
   // Example: notation (with Analyse colours) and a play button.
   const exHost = h('div', { class: 'stave-host study-ex' });
-  const playBtn = h('button', { class: 'play', 'aria-label': 'Play the example', html: ICONS.play });
+  const playBtn = h('button', { class: 'play study-ex-play', 'aria-label': 'Play the example', html: ICONS.play });
   const exPhrase = { ...ex, id: `example-${l.id}` };
   playBtn.addEventListener('click', () => {
     if (player.currentId === exPhrase.id && player.state === 'playing') return player.stop();
@@ -3426,6 +3426,23 @@ function assistantApi() {
     studyKey: () => studyState().key,
     lessonDone: (id) => isDone(id),
     showLesson(id) { setStudy({ open: id }); setTab('study'); },
+    // Open a lesson and play its example (or the user's exercise for it). Returns what happened.
+    playLesson(id, part = 'example') {
+      setStudy({ open: id });
+      setTab('study');
+      return new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          const btn = part === 'exercise'
+            ? document.querySelector('.study-exercise .lick .play')
+            : document.querySelector('.study-ex-play');
+          if (!btn) { resolve(part === 'exercise' ? 'none' : 'missing'); return; }
+          btn.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          if (player.state === 'playing') player.stop();
+          btn.click();
+          resolve('playing');
+        }));
+      });
+    },
     view() {
       const ed = state.editingId && byId(state.editingId);
       const pl = player.currentId && player.state === 'playing' && byId(player.currentId);
