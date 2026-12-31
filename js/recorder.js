@@ -289,7 +289,7 @@ function loadLame() {
     lamePromise = new Promise((resolve, reject) => {
       if (window.lamejs) return resolve(window.lamejs);
       const s = document.createElement('script');
-      s.src = 'lib/lame.min.js';
+      s.src = 'lib/lame.min.js?v=1';
       s.onload = () => resolve(window.lamejs);
       s.onerror = () => { lamePromise = null; reject(new Error('Could not load the MP3 encoder.')); };
       document.head.appendChild(s);

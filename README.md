@@ -184,6 +184,10 @@ Press **Edit** on a lick (or double-click the staff).
 | Overwrite instead of insert | Replace | — |
 | Undo | ↶ | `Ctrl+Z` |
 
+## Updates reach every device
+
+`python3 tools/stamp.py` gives each script and stylesheet a version (a hash of its contents) in `index.html`, including an import map for the ES modules, so browsers and phones load new code after an update instead of an old cached copy. Run it before each commit (a local git pre-commit hook can do it).
+
 ## Running locally
 
 It's a static site with no build step. Serve the folder with any web server, for example:

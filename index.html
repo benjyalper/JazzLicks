@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Kalam:wght@700&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=44e99c87">
 </head>
 <body>
   <header class="topbar">
@@ -60,8 +60,27 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="lib/vexflow-petaluma.js"></script>
-  <script src="lib/Tone.js"></script>
-  <script type="module" src="js/app.js"></script>
+  <script type="importmap" id="versions">
+  {
+    "imports": {
+      "./js/analyse.js": "./js/analyse.js?v=9e684128",
+      "./js/app.js": "./js/app.js?v=8a416dd3",
+      "./js/assistant.js": "./js/assistant.js?v=611826aa",
+      "./js/backing.js": "./js/backing.js?v=32f4acba",
+      "./js/music.js": "./js/music.js?v=3df61d8b",
+      "./js/player.js": "./js/player.js?v=302024d5",
+      "./js/recorder.js": "./js/recorder.js?v=d95ca51b",
+      "./js/render.js": "./js/render.js?v=d534945e",
+      "./js/seed.js": "./js/seed.js?v=5285c902",
+      "./js/study.js": "./js/study.js?v=a8d1e1bd",
+      "./js/sync.js": "./js/sync.js?v=6900122f",
+      "./js/theory.js": "./js/theory.js?v=0ba23327",
+      "./lib/anthropic-sdk.js": "./lib/anthropic-sdk.js?v=4c264a90"
+    }
+  }
+  </script>
+  <script src="lib/vexflow-petaluma.js?v=805a2da4"></script>
+  <script src="lib/Tone.js?v=1189a23c"></script>
+  <script type="module" src="js/app.js?v=8a416dd3"></script>
 </body>
 </html>
