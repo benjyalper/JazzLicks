@@ -420,6 +420,21 @@ function errorText(err) {
   return err.message || String(err);
 }
 
+// iPhone only lets a page start speaking right after a tap. Saying nothing,
+// silently, inside each tap unlocks speech for the reply that comes later.
+let unlocked = false;
+function unlockSpeech() {
+  const ss = window.speechSynthesis;
+  if (!ss || ss.speaking || ss.pending) return;
+  try {
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    ss.speak(u);
+    unlocked = true;
+  } catch (e) { /* ignore */ }
+}
+let askedByVoice = false; // the last message was spoken with 🎤: answer aloud
+
 async function send(text) {
   if (busy || !text.trim()) return;
   if (!apiKey()) { openSettings(true); return; }
@@ -534,7 +549,8 @@ function voiceLang(text = '') {
 function listen(input, onDone) {
   if (!Recognition) return;
   if (rec) { rec.stop(); return; }
-  window.speechSynthesis && window.speechSynthesis.cancel();
+  if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) window.speechSynthesis.cancel();
+  unlockSpeech();
   rec = new Recognition();
   rec.lang = voiceLang();
   rec.interimResults = true;
@@ -553,7 +569,7 @@ function listen(input, onDone) {
   rec.onend = () => {
     rec = null;
     panel.classList.remove('listening');
-    if (final.trim()) onDone();
+    if (final.trim()) onDone(true);
   };
   panel.classList.add('listening');
   rec.start();
@@ -785,7 +801,8 @@ function afterReply(spoken) {
     } else listenConvo();
     return;
   }
-  if (spoken.trim() && prefs().speak) speak(spoken);
+  if (spoken.trim() && (prefs().speak || askedByVoice)) speak(spoken);
+  askedByVoice = false;
 }
 
 // Tap the status line: interrupt the reply, or stop the request, and listen.
@@ -917,20 +934,22 @@ function voicePicker() {
 function buildPanel() {
   const p = prefs();
   const input = el('textarea', { class: 'chat-input', rows: 1, dir: 'auto', placeholder: 'Ask, tap 🎤 to talk, or 🎧 for a conversation…', 'aria-label': 'Message' });
-  const go = () => { const t = input.value; input.value = ''; autosize(); send(t); };
+  const go = (byVoice = false) => { const t = input.value; input.value = ''; autosize(); askedByVoice = byVoice === true; send(t); };
+  input.addEventListener('pointerdown', unlockSpeech);
+  input.addEventListener('focus', unlockSpeech);
   const autosize = () => { input.style.height = 'auto'; input.style.height = `${Math.min(140, input.scrollHeight)}px`; };
   input.addEventListener('input', autosize);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } });
   const mic = el('button', { class: 'chat-mic', title: Recognition ? 'Talk (tap again to stop)' : 'Voice input isn\'t available in this browser (try Chrome or Safari)', 'aria-label': 'Talk', disabled: !Recognition, onclick: () => { stopConvo(); listen(input, go); } }, '🎤');
-  const talkBtn = el('button', { class: 'chat-talk', title: Recognition ? 'Conversation: talk hands-free; it sends when you pause and answers aloud' : 'Voice isn\'t available in this browser (try Chrome or Safari)', 'aria-label': 'Conversation mode', disabled: !Recognition, onclick: () => (convo ? stopConvo() : startConvo()) }, '🎧');
-  const sendBtn = el('button', { class: 'chat-send', 'aria-label': 'Send', onclick: () => { if (busy) { stream && stream.abort(); } else go(); } }, '➤');
+  const talkBtn = el('button', { class: 'chat-talk', title: Recognition ? 'Conversation: talk hands-free; it sends when you pause and answers aloud' : 'Voice isn\'t available in this browser (try Chrome or Safari)', 'aria-label': 'Conversation mode', disabled: !Recognition, onclick: () => { if (convo) stopConvo(); else { unlockSpeech(); startConvo(); } } }, '🎧');
+  const sendBtn = el('button', { class: 'chat-send', 'aria-label': 'Send', onclick: () => { if (busy) { stream && stream.abort(); } else { unlockSpeech(); go(); } } }, '➤');
 
   const keyInput = el('input', { type: 'password', placeholder: 'sk-ant-…', autocomplete: 'off', value: apiKey(), 'aria-label': 'Anthropic API key' });
   const settings = el('div', { class: 'chat-settings', hidden: true },
     el('p', { class: 'chat-need', hidden: true }, 'To start, add your Anthropic API key.'),
     el('label', { class: 'chat-field' }, el('span', {}, 'Anthropic API key'), keyInput),
     el('p', { class: 'muted' }, 'Get one at console.anthropic.com → API keys (usage is billed to your Anthropic account). It stays in this browser only: it is not synced or shared with your sync link.'),
-    el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: p.speak, onchange: (e) => { setPrefs({ speak: e.target.checked }); if (!e.target.checked) window.speechSynthesis?.cancel(); } }), 'Read replies aloud'),
+    el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: p.speak, class: 'chat-speak-check', onchange: (e) => { setPrefs({ speak: e.target.checked }); syncSpeak(); if (!e.target.checked) window.speechSynthesis?.cancel(); else unlockSpeech(); } }), 'Read replies aloud'),
     voicePicker(),
     el('label', { class: 'chat-field' }, el('span', {}, 'Conversation 🎧: send after a pause of'),
       el('select', { onchange: (e) => setPrefs({ pause: Number(e.target.value) }) },
@@ -949,12 +968,13 @@ function buildPanel() {
   const emptyNote = () => el('div', { class: 'chat-empty' },
     el('p', {}, 'Ask about your licks, or have me write and change them. For example:'),
     ...['Create a minor ii–V–i in D', 'Analyse the degrees of example 3', 'Generate a line over Gm7 C7 Fmaj7, starting on D', 'Transpose this lick to B♭', 'What does lesson 5.1 teach?'].map((t) =>
-      el('button', { class: 'chat-suggest', onclick: () => send(t) }, t)));
+      el('button', { class: 'chat-suggest', onclick: () => { unlockSpeech(); send(t); } }, t)));
 
   panel = el('aside', { class: 'chat-panel', 'aria-label': 'Assistant', hidden: true },
     el('header', { class: 'chat-head' },
       el('b', { class: 'chat-title', onclick: () => { if (isMini()) setMini(false); } }, 'Ask JazzLicks'),
       el('span', { class: 'chat-sub' }, 'Claude'),
+      el('button', { class: `chat-icon chat-speak${p.speak ? ' on' : ''}`, title: 'Read replies aloud', 'aria-label': 'Read replies aloud', 'aria-pressed': String(!!p.speak), onclick: (e) => { const on = !prefs().speak; setPrefs({ speak: on }); syncSpeak(); if (on) { unlockSpeech(); speak(voiceLang().startsWith('he') ? 'הקראה פועלת.' : 'Reading replies aloud.'); } else window.speechSynthesis?.cancel(); } }, p.speak ? '🔊' : '🔇'),
       el('button', { class: 'chat-icon', title: 'Settings', 'aria-label': 'Settings', onclick: () => { settings.hidden = !settings.hidden; if (!settings.hidden) setMini(false); } }, '⚙'),
       el('button', { class: 'chat-icon chat-size', title: 'Make small: see the app while you chat', 'aria-label': 'Make the chat small', onclick: () => setMini(!isMini()) }, '▾'),
       el('button', { class: 'chat-icon', title: 'Close', 'aria-label': 'Close', onclick: () => toggle(false) }, '✕')),
@@ -978,6 +998,16 @@ function buildPanel() {
     window.visualViewport.addEventListener('scroll', lift);
   }
   if (prefs().mini) setMini(true, false);
+}
+
+function syncSpeak() {
+  const on = !!prefs().speak;
+  const b = panel.querySelector('.chat-speak');
+  b.textContent = on ? '🔊' : '🔇';
+  b.classList.toggle('on', on);
+  b.setAttribute('aria-pressed', String(on));
+  const c = panel.querySelector('.chat-speak-check');
+  if (c) c.checked = on;
 }
 
 const isMini = () => !!panel && panel.classList.contains('mini');

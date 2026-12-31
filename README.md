@@ -122,7 +122,7 @@ Each chapter links to the Study lessons that practise it, and the search box fil
 
 ## Ask: the chat assistant
 
-**Ask** (top right) opens a chat with Claude that knows the app. Type, or tap 🎤 and talk (Chrome, Edge and Safari); tick "Read replies aloud" in ⚙ to hear the answers. The chat picks the best voice your device has (and reads chord names the way musicians say them); choose another under ⚙ → Voice and press ▶ Test. On iPhone you can add better voices free: Settings → Accessibility → Spoken Content → Voices → English, then a voice marked Enhanced or Premium. It can:
+**Ask** (top right) opens a chat with Claude that knows the app. Type, or tap 🎤 and talk (Chrome, Edge and Safari); tap 🔊 in the chat header (or tick "Read replies aloud" in ⚙) to hear the answers; questions asked with 🎤 are always answered aloud. The chat picks the best voice your device has (and reads chord names the way musicians say them); choose another under ⚙ → Voice and press ▶ Test. On iPhone you can add better voices free: Settings → Accessibility → Spoken Content → Voices → English, then a voice marked Enhanced or Premium. It can:
 
 - find, read and **analyse** any lick (degrees over each chord, targets, approaches, enclosures, tensions, the scorecard): "analyse the degrees of example 3" (numbers follow the order on screen);
 - **create** licks, scales, Minus 1 tracks and Cats lines, in any key, tab and group: "create a minor ii–V–i in D", "make a Minus 1 track: Dm7 | G7 | Cmaj7, 4 bars";
