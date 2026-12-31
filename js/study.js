@@ -566,6 +566,14 @@ export function inKeyText(text, fromKey, toKey) {
 
 export const LESSONS = UNITS.flatMap((u) => u.lessons.map((l) => ({ ...l, unit: u })));
 
+/**
+ * A generated bebop line over `chords` ("Gm7 | C7 | Fmaj7 | Fmaj7"),
+ * starting on `start` ("D5"), as measures. Used by the chat assistant.
+ */
+export function generatedMeasures({ chords, key, start, gen, seed }) {
+  return example({ id: 'gen', keySig: key }, { chords, start, gen: gen || {}, seed: seed || 1 }).measures;
+}
+
 export function exampleFor(lesson) {
   const p = example(lesson, lesson.example);
   return p;

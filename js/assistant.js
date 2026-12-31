@@ -1,0 +1,715 @@
+// The chat assistant: talk (or type) to Claude about your licks. It can list,
+// read, analyse, create, change, transpose, open and play licks through the
+// tools below, which run here in the page. Claude is called straight from the
+// browser with the user's own Anthropic API key, kept on this device only
+// (never synced). The SDK is loaded the first time the chat is used.
+import { MEASURE_TICKS, KEY_SIGS, noteTicks, midi, chordText, transposeMeasures } from './music.js';
+import { lineFacts, ROLES, noteName } from './analyse.js';
+import { LESSONS, exampleFor, generatedMeasures, inKeyText } from './study.js';
+
+const MODEL = 'claude-opus-5-6';
+const KEY_STORE = 'jazzlicks.claudeKey';
+const PREFS_STORE = 'jazzlicks.chatPrefs';
+const MAX_BARS = 8;
+
+let app = null; // functions from app.js
+let Anthropic = null;
+let client = null;
+let messages = []; // the conversation, exactly as sent and received (append-only)
+let busy = false;
+let stream = null;
+let panel = null;
+
+// ---------------------------------------------------------------- notation
+
+// The text form of music the assistant reads and writes:
+//   bars split by "|", each bar "Chord [Chord] : notes"
+//   a note is pitch+octave with an optional /length: C5 Bb4/q F#4/8. r/h
+//   lengths 16 8 q h w (8 is the default); "." dotted, "t" triplet, "~" tied to the next note.
+const LEN = new Set(['16', '8', 'q', 'h', 'w']);
+const CHORD_RE = /^([A-G])(b|#|♭|♯)?(maj7|Δ7?|M7|m7b5|m7♭5|ø7?|-7|m7|min7|7)$/;
+
+function parseChord(s) {
+  const m = s.trim().match(CHORD_RE);
+  if (!m) throw new Error(`"${s}" is not a chord this app knows. Use maj7, m7, 7 or m7b5 (e.g. Bbmaj7, Dm7, G7, Em7b5).`);
+  const acc = { b: 'b', '♭': 'b', '#': '#', '♯': '#' }[m[2]] || '';
+  const q = m[3];
+  const quality = /^(maj7|Δ|Δ7|M7)$/.test(q) ? 'maj7' : /^(m7b5|m7♭5|ø|ø7)$/.test(q) ? 'm7b5' : /^(m7|-7|min7)$/.test(q) ? 'm7' : '7';
+  return { root: m[1] + acc, quality };
+}
+
+function parseNote(tok) {
+  const m = tok.match(/^(r|[A-G](?:bb|##|b|#|♭|♯)?\d)(?:\/(16|8|q|h|w))?(\.)?(t)?(~)?$/);
+  if (!m) throw new Error(`"${tok}" is not a note. Write e.g. C5, Bb4/q, F#4/8., r/q (lengths 16 8 q h w; "." dotted, "t" triplet, "~" tie).`);
+  const dur = m[2] || '8';
+  const base = { dur, dots: m[3] ? 1 : 0, tie: !!m[5], ...(m[4] ? { trip: true } : {}) };
+  if (m[4] && m[3]) throw new Error(`"${tok}": a note can't be both dotted and a triplet.`);
+  if (m[4] && !['16', '8', 'q'].includes(dur)) throw new Error(`"${tok}": triplets can be 16ths, 8ths or quarters.`);
+  if (m[1] === 'r') return { rest: true, ...base, tie: false };
+  const p = m[1].match(/^([A-G])(bb|##|b|#|♭|♯)?(\d)$/);
+  const alter = { bb: -2, '##': 2, b: -1, '♭': -1, '#': 1, '♯': 1 }[p[2]] || 0;
+  const oct = Number(p[3]);
+  if (oct < 2 || oct > 7) throw new Error(`"${tok}" is out of range (use octaves 3–6; middle C is C4).`);
+  return { rest: false, step: p[1], alter, oct, ...base };
+}
+
+// Fill the rest of a bar with rests, written the way they're read.
+function padBar(notes, used) {
+  let t = used;
+  while (t < MEASURE_TICKS) {
+    const left = MEASURE_TICKS - t;
+    const dur = t % 24 === 0 && left >= 24 ? 'q' : left >= 12 && t % 12 === 0 ? '8' : '16';
+    notes.push({ rest: true, dur, dots: 0, tie: false });
+    t += { q: 24, 8: 12, 16: 6 }[dur];
+  }
+}
+
+/** [{chords: "Dm7 G7", notes: "D5 F5 A5/q r/h"}] → measures (throws a clear error). */
+function parseBars(bars) {
+  if (!Array.isArray(bars) || !bars.length) throw new Error('Give at least one bar.');
+  if (bars.length > MAX_BARS) throw new Error(`A lick has at most ${MAX_BARS} bars.`);
+  return bars.map((b, k) => {
+    const cs = String(b.chords || '').split(/\s+/).filter((c) => c && c !== '-' && c !== '%');
+    if (cs.length > 2) throw new Error(`Bar ${k + 1}: at most 2 chords per bar (beat 1 and beat 3).`);
+    const chords = [cs[0] ? parseChord(cs[0]) : null, cs[1] ? parseChord(cs[1]) : null];
+    const notes = [];
+    let t = 0;
+    for (const tok of String(b.notes || '').split(/\s+/).filter(Boolean)) {
+      let n;
+      try { n = parseNote(tok); } catch (e) { throw new Error(`Bar ${k + 1}: ${e.message}`); }
+      notes.push(n);
+      t += noteTicks(n);
+    }
+    if (t > MEASURE_TICKS + 0.01) throw new Error(`Bar ${k + 1} has ${t / 24} beats; a bar of 4/4 holds 4.`);
+    const trip = notes.filter((n) => n.trip).reduce((s, n) => s + noteTicks(n), 0);
+    if (Math.abs(trip % 24) > 0.01 && Math.abs((trip % 24) - 24) > 0.01) throw new Error(`Bar ${k + 1}: triplets must come in complete groups (three triplet 8ths = one beat).`);
+    if (notes.length) padBar(notes, Math.round(t)); // a bar with no notes stays empty (Minus 1 tracks)
+    return { chords, notes };
+  });
+}
+
+const chordStr = (c) => (c ? `${c.root}${c.quality}` : '');
+function noteStr(n) {
+  const len = n.dur === '8' ? '' : `/${n.dur}`;
+  const mods = `${n.dots ? '.' : ''}${n.trip ? 't' : ''}${n.tie ? '~' : ''}`;
+  if (n.rest) return `r${len || (mods ? '/8' : '')}${n.dots ? '.' : ''}${n.trip ? 't' : ''}`;
+  const acc = { '-2': 'bb', '-1': 'b', 1: '#', 2: '##' }[n.alter] || '';
+  return `${n.step}${acc}${n.oct}${len}${mods}`;
+}
+
+/** A lick in the text form, plus what every note does over its chord. */
+function describe(p, withAnalysis = true) {
+  const bars = p.measures.map((m) => ({ chords: m.chords.map(chordStr).filter(Boolean).join(' ') || '-', notes: m.notes.map(noteStr).join(' ') }));
+  const out = {
+    id: p.id, title: p.title || '(untitled)', tab: app.categoryOf(p), group: p.group || null,
+    key: p.keySig, tempo: p.tempo, style: p.style || 'swing', instrument: p.instrument,
+    words: p.text || '', bars,
+  };
+  if (!withAnalysis) return out;
+  let facts;
+  try { facts = lineFacts(p); } catch (e) { return out; }
+  if (!facts.notes.length) return out;
+  out.notes = facts.notes.map((x) => ({
+    bar: Math.floor(x.tick / MEASURE_TICKS) + 1,
+    beat: Math.round(((x.tick % MEASURE_TICKS) / 24 + 1) * 100) / 100,
+    note: `${noteName(x.n)}${x.n.oct}`,
+    chord: x.chord ? chordText(x.chord) : null,
+    degree: x.degree,
+    role: x.role ? ROLES[x.role].label : null,
+  }));
+  const s = facts.stats;
+  out.scorecard = {
+    notes: s.notes,
+    chord_tones_on_beats_pct: s.beatPct,
+    chromatic_approaches: s.approaches,
+    enclosures: s.enclosures,
+    changes_reached_by_3rd_or_7th: `${s.guide.ok} of ${s.guide.total}`,
+    anticipations: s.anticipations,
+    phrases_starting_off_the_beat: `${s.offStarts} of ${s.starts}`,
+  };
+  return out;
+}
+
+// ---------------------------------------------------------------- tools
+
+const KEYS = KEY_SIGS.map((k) => k.key);
+const TABS = ['licks', 'scales', 'minus1', 'cats'];
+const BAR_SCHEMA = {
+  type: 'object',
+  properties: {
+    chords: { type: 'string', description: 'Chords for this bar: one (whole bar) or two (beat 1 and beat 3), e.g. "Dm7 G7" or "Cmaj7". Qualities: maj7, m7, 7, m7b5. "-" for none.' },
+    notes: { type: 'string', description: 'The notes, space separated, e.g. "r D5 F5 A5 C6/q B5 A5". Must not exceed 4 beats; a shorter bar is filled with rests.' },
+  },
+  required: ['chords', 'notes'],
+};
+const GEN_SCHEMA = {
+  type: 'object',
+  description: 'Generator settings (all optional).',
+  properties: {
+    shape: { type: 'string', enum: ['arpUp', 'scaleUp', 'mixed'], description: 'arpUp = arpeggio up, scale down; scaleUp = scale up, arpeggio down' },
+    turnMin: { type: 'integer', description: 'Change direction after at least this many notes (2–8)' },
+    turnMax: { type: 'integer', description: '… and at most this many' },
+    chrom: { type: 'string', enum: ['low', 'med', 'high'], description: 'How many chromatic passing notes' },
+    into: { type: 'string', enum: ['approach', 'enclosure', 'mix', 'plain'], description: 'How to go into each chord change' },
+    breaks: { type: 'boolean' }, breakLevel: { type: 'integer', description: '1–4: how many/long the rests between phrases are' },
+    dooDat: { type: 'boolean', description: 'End phrases with a doo-dat' },
+    leaps: { type: 'boolean' }, rhythm: { type: 'boolean', description: 'Triplet turns and anticipations' },
+    durations: { type: 'boolean', description: 'Mix note lengths (off = all 8ths)' },
+    durMin: { type: 'string', enum: ['16', '8', 'q', 'qd', 'h'] }, durMax: { type: 'string', enum: ['16', '8', 'q', 'qd', 'h'] },
+  },
+};
+
+const TOOLS = [
+  {
+    name: 'list_items',
+    description: 'List the user\'s licks, scales, Minus 1 tracks and Cats lines, in the order the app shows them (number = position in its tab, so "example 3" in a tab is number 3). Use it to find an item before reading or changing it.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        tab: { type: 'string', enum: TABS, description: 'Only this tab' },
+        query: { type: 'string', description: 'Only items whose title, group or words contain this' },
+      },
+    },
+  },
+  {
+    name: 'get_item',
+    description: 'Read one item in full: chords and notes bar by bar (in the notation), and an analysis of every note (degree over its chord and its role: chord tone on the beat, approach, enclosure, passing note, tension) with a scorecard.',
+    input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+  },
+  {
+    name: 'create_item',
+    description: 'Create a new lick (or scale, Minus 1 track or Cats line) from chords and notes you write. Check the line first: bars of exactly 4 beats, notes spelled correctly for the key and chord, chord tones on strong beats unless you mean otherwise. A Minus 1 track has chords and no notes (notes "").',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        tab: { type: 'string', enum: TABS, description: 'Default licks' },
+        group: { type: 'string', description: 'Optional group path, levels joined by " › ", e.g. "Minor ii–V–i"' },
+        key: { type: 'string', enum: KEYS, description: 'Key signature (major key name; use the relative major for minor, e.g. Bb for G minor)' },
+        tempo: { type: 'integer', description: 'bpm, default 160' },
+        style: { type: 'string', enum: ['swing', 'latin'], description: 'swing, or latin (the app calls it Bossa)' },
+        words: { type: 'string', description: 'A short note about the lick shown under it' },
+        bars: { type: 'array', items: BAR_SCHEMA, description: `1–${MAX_BARS} bars` },
+      },
+      required: ['title', 'key', 'bars'],
+    },
+  },
+  {
+    name: 'generate_line',
+    description: 'Create a new lick with the app\'s bebop line generator: give the chords and a starting note and it writes an idiomatic line through all the changes (looping back to bar 1). Good for quick ideas; use create_item to write a line yourself.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        tab: { type: 'string', enum: TABS },
+        group: { type: 'string' },
+        key: { type: 'string', enum: KEYS },
+        chords: { type: 'string', description: 'Bars split by "|", e.g. "Em7b5 | A7 | Dm7 | Dm7" (up to 8 bars, up to 2 chords per bar)' },
+        start: { type: 'string', description: 'First note, a chord tone of the first chord, e.g. "G4"' },
+        settings: GEN_SCHEMA,
+        seed: { type: 'integer', description: 'Different seeds give different lines' },
+      },
+      required: ['title', 'key', 'chords', 'start'],
+    },
+  },
+  {
+    name: 'update_item',
+    description: 'Change an existing item: title, group, words, tempo, style, or its music (bars replaces all chords and notes). To transpose, give key: the notes and chords move to the new key. Only change what the user asked for. The user can undo with the app\'s Undo.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        title: { type: 'string' }, group: { type: 'string' }, words: { type: 'string' },
+        tempo: { type: 'integer' }, style: { type: 'string', enum: ['swing', 'latin'], description: 'swing, or latin (the app calls it Bossa)' },
+        key: { type: 'string', enum: KEYS, description: 'Transpose to this key' },
+        practice: { type: 'string', enum: ['off', 'keys', 'speed'], description: 'off = normal, keys = round all 12 keys, speed = +4 bpm each time' },
+        minus1: { type: 'boolean', description: 'Band without the melody' },
+        loop: { type: 'boolean' },
+        bars: { type: 'array', items: BAR_SCHEMA },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'show_item',
+    description: 'Show an item on screen (switch to its tab and scroll to it), optionally open it for editing, and optionally play it.',
+    input_schema: {
+      type: 'object',
+      properties: { id: { type: 'string' }, edit: { type: 'boolean' }, play: { type: 'boolean' } },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'stop_playing',
+    description: 'Stop playback.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'get_lesson',
+    description: 'Read a Study lesson (ids 1.1 … 10.3): its text, example line with analysis, checks and practice steps, in the user\'s study key. Without id, lists all lessons.',
+    input_schema: { type: 'object', properties: { id: { type: 'string' }, show: { type: 'boolean', description: 'Also open it on screen' } } },
+  },
+].map((t) => ({ ...t, eager_input_streaming: true }));
+
+// Inputs stream in as they are written, so check them against the schema here.
+function validate(schema, v, path = 'input') {
+  if (schema.type === 'object') {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return `${path} must be an object`;
+    for (const r of schema.required || []) if (v[r] === undefined) return `${path}.${r} is required`;
+    for (const [k, s] of Object.entries(schema.properties || {})) {
+      if (v[k] === undefined) continue;
+      const e = validate(s, v[k], `${path}.${k}`);
+      if (e) return e;
+    }
+    return null;
+  }
+  if (schema.type === 'array') {
+    if (!Array.isArray(v)) return `${path} must be a list`;
+    for (let i = 0; i < v.length; i++) { const e = validate(schema.items, v[i], `${path}[${i}]`); if (e) return e; }
+    return null;
+  }
+  if (schema.type === 'string' && typeof v !== 'string') return `${path} must be text`;
+  if (schema.type === 'integer' && !Number.isInteger(v)) return `${path} must be a whole number`;
+  if (schema.type === 'boolean' && typeof v !== 'boolean') return `${path} must be true or false`;
+  if (schema.enum && !schema.enum.includes(v)) return `${path} must be one of ${schema.enum.join(', ')}`;
+  return null;
+}
+
+function itemsIn(tab) {
+  return app.ordered(tab);
+}
+function mustGet(id) {
+  const p = app.byId(id);
+  if (!p) throw new Error(`No item with id "${id}". Use list_items to find it.`);
+  return p;
+}
+const clampTempo = (t) => Math.max(40, Math.min(360, t));
+
+const RUN = {
+  list_items({ tab, query }) {
+    const q = (query || '').toLowerCase();
+    const tabs = tab ? [tab] : TABS;
+    return tabs.flatMap((t) => itemsIn(t).map((p, k) => ({ p, n: k + 1, t })))
+      .filter(({ p }) => !q || [p.title, p.group, p.text].join(' ').toLowerCase().includes(q))
+      .map(({ p, n, t }) => ({
+        n, tab: t, id: p.id, title: p.title || '(untitled)', group: p.group || null, key: p.keySig, bars: p.measures.length,
+        chords: p.measures.map((m) => m.chords.map(chordStr).filter(Boolean).join(' ') || '-').join(' | '),
+      }));
+  },
+  get_item({ id }) { return describe(mustGet(id)); },
+  create_item(a) {
+    const p = app.newPhrase(a.tab || 'licks');
+    Object.assign(p, {
+      title: a.title, keySig: a.key, measures: parseBars(a.bars),
+      ...(a.group ? { group: a.group } : {}), ...(a.words ? { text: a.words } : {}),
+      ...(a.tempo ? { tempo: clampTempo(a.tempo) } : {}), ...(a.style ? { style: a.style } : {}),
+    });
+    app.add(p);
+    return { created: describe(p) };
+  },
+  generate_line(a) {
+    const spec = a.chords.split('|').map((b) => b.trim()).filter(Boolean);
+    if (!spec.length || spec.length > MAX_BARS) throw new Error(`Give 1–${MAX_BARS} bars of chords.`);
+    // Normalise the chords so the generator reads them.
+    const chords = spec.map((b, k) => {
+      const cs = b.split(/\s+/).filter((c) => c && c !== '-');
+      if (!cs.length && k === 0) throw new Error('The first bar needs a chord.');
+      return cs.map((c) => chordStr(parseChord(c))).join(' ') || '-';
+    }).join(' | ');
+    const start = parseNote(a.start);
+    if (start.rest) throw new Error('Start on a note, not a rest.');
+    const p = app.newPhrase(a.tab || 'licks');
+    const measures = generatedMeasures({ chords, key: a.key, start: a.start.replace(/[\/].*$/, '').replace('♭', 'b').replace('♯', '#'), gen: a.settings || {}, seed: a.seed || Math.floor(Math.random() * 1000) + 1 });
+    Object.assign(p, { title: a.title, keySig: a.key, measures, analyse: true, ...(a.group ? { group: a.group } : {}) });
+    app.add(p);
+    return { created: describe(p) };
+  },
+  update_item(a) {
+    const p = mustGet(a.id);
+    app.snapshot(p);
+    const measures = a.bars ? parseBars(a.bars) : null; // parse first: nothing changes on an error
+    if (measures) p.measures = measures;
+    if (a.key && a.key !== p.keySig) { p.measures = transposeMeasures(p.measures, p.keySig, a.key); p.keySig = a.key; }
+    if (a.title !== undefined) p.title = a.title;
+    if (a.group !== undefined) { if (a.group) p.group = a.group; else delete p.group; }
+    if (a.words !== undefined) p.text = a.words;
+    if (a.tempo) p.tempo = clampTempo(a.tempo);
+    if (a.style) p.style = a.style;
+    if (a.practice) p.practice = a.practice;
+    if (a.minus1 !== undefined) p.melody = !a.minus1;
+    if (a.loop !== undefined) p.loop = a.loop;
+    app.changed(p);
+    return { updated: describe(p) };
+  },
+  show_item({ id, edit, play }) {
+    const p = mustGet(id);
+    app.show(p.id, !!edit);
+    if (play) app.play(p.id);
+    return { shown: p.title, playing: !!play };
+  },
+  stop_playing() { app.stop(); return { stopped: true }; },
+  get_lesson({ id, show }) {
+    const key = app.studyKey();
+    if (!id) return LESSONS.map((l) => ({ id: l.id, title: l.title, unit: l.unit.title, done: app.lessonDone(l.id) }));
+    const l = LESSONS.find((x) => x.id === id);
+    if (!l) throw new Error(`No lesson ${id}. Lessons go from 1.1 to 10.3.`);
+    const own = !key || key === 'own';
+    const T = (t) => inKeyText(t, l.keySig, own ? l.keySig : key);
+    let ex = exampleFor(l);
+    if (!own && key !== ex.keySig) ex = { ...ex, measures: transposeMeasures(ex.measures, ex.keySig, key), keySig: key };
+    if (show) app.showLesson(l.id);
+    return {
+      id: l.id, title: l.title, unit: l.unit.title, key: own ? l.keySig : key, goal: T(l.goal), text: l.text.map(T),
+      listen_for: T(l.listen), practice: l.practice.map(T), done: app.lessonDone(l.id),
+      example: describe({ ...ex, id: `example-${l.id}`, title: 'Example' }),
+    };
+  },
+};
+
+// What the user is looking at, sent with each message so "this lick" and
+// "example 3" make sense.
+function viewNote() {
+  const v = app.view();
+  const lines = [`Tab: ${v.tab}${v.group ? `, group "${v.group}"` : ''}${v.search ? `, search "${v.search}"` : ''}.`];
+  if (v.tab === 'study') lines.push(`Study: open lesson ${v.lesson}; study key ${v.studyKey === 'own' ? "each lesson's own key" : v.studyKey}.`);
+  if (v.editing) lines.push(`Open for editing: "${v.editing.title}" (id ${v.editing.id})${v.sel ? `, note selected in bar ${v.sel.m + 1}` : ''}.`);
+  if (v.playing) lines.push(`Playing: "${v.playing.title}" (id ${v.playing.id}).`);
+  if (v.items.length) lines.push(`Shown in this tab, in order: ${v.items.slice(0, 30).map((p, k) => `${k + 1}. "${p.title}" (id ${p.id})`).join('; ')}${v.items.length > 30 ? ` … and ${v.items.length - 30} more` : ''}.`);
+  return `<app_view>\n${lines.join('\n')}\n</app_view>`;
+}
+
+const SYSTEM = `You are the assistant inside JazzLicks, a web app where a jazz student writes and practises short bebop phrases ("licks") on a treble staff with chord symbols, played back with piano or guitar, bass and drums, in swing or bossa. The app has tabs: Licks, Scales, Minus 1 (backing tracks: chords, no notes), Cats (lines learned from records), Study (a 24-lesson bebop course) and Theory.
+
+You help the user talk about, analyse, write and practise jazz lines, and you work on their data with the tools. Use the tools whenever the question is about their items, lessons or the screen; never guess what a lick contains. When the user says "this", "it", "example 3" or similar, the <app_view> note sent with their message says what is on screen and the order of items, so you can resolve it (list_items gives the same order).
+
+Music in the tools uses this notation. Bars are separate entries with "chords" and "notes". Chords: root + maj7, m7, 7 or m7b5, e.g. Bbmaj7, Dm7, G7, Em7b5; one per bar, or two (beat 1 and beat 3). These four qualities are all the app can show; for altered dominants write 7 and use the altered notes in the line. Notes: pitch + octave (middle C = C4; a good range for lines is A3 to C6), e.g. D5, Bb4, F#5, then an optional length: /16 /8 /q /h /w (8th is the default), "." for dotted (C5/q.), "t" for triplet (three C5t D5t E5t = one beat), "~" to tie into the next note of the same pitch. Rests: r, r/q, r/h. Every bar is 4/4: count carefully so each bar holds exactly 4 beats. Spell notes correctly for the chord and key (Gm7: Bb not A#; D7: F# not Gb). Key is the key signature as a major key; for minor use the relative major (D minor → F, C minor → Eb). For a minor ii–V–i in D: Em7b5 | A7 | Dm7 | Dm7 with key F.
+
+Write lines the way bebop players do: chord tones on strong beats, scale steps and chromatic passing notes in between (chromatics off the beat), approach notes and enclosures into the 3rd or 7th of the next chord, guide tones connecting the changes, a mix of arpeggio and scale motion that changes direction every few notes, phrases that start on an "and" and end with space. Before you create a line, check it yourself; after creating it, the tool returns the analysis, so look at it and fix anything that went wrong.
+
+When asked to analyse, read the item, then explain in plain words: degrees over each chord, which notes are targets, approaches, enclosures or tensions, how the line moves into each change, and one or two concrete suggestions. Name notes with ♭ and ♯ in your replies.
+
+Replies may be read aloud, so keep them short and conversational: a few sentences, or a short list when listing degrees. No tables, no code blocks, no notation strings unless the user asks for them. After creating or changing something, say in one line what you made and where it is (tab and group), and offer to show or play it. Do not delete anything; if asked, say they can delete it from the item's ⋯ menu. Reply in the language the user writes in.`;
+
+// ---------------------------------------------------------------- the conversation
+
+function prefs() {
+  try { return { speak: false, lang: 'auto', ...(JSON.parse(localStorage.getItem(PREFS_STORE)) || {}) }; } catch (e) { return { speak: false, lang: 'auto' }; }
+}
+function setPrefs(patch) {
+  try { localStorage.setItem(PREFS_STORE, JSON.stringify({ ...prefs(), ...patch })); } catch (e) { /* ignore */ }
+}
+function apiKey() {
+  try { return localStorage.getItem(KEY_STORE) || ''; } catch (e) { return ''; }
+}
+
+async function getClient() {
+  if (!Anthropic) Anthropic = (await import('../lib/anthropic-sdk.js')).default;
+  const key = apiKey();
+  if (!client || client.apiKey !== key) client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
+  return client;
+}
+
+function errorText(err) {
+  if (!Anthropic) return err.message || String(err);
+  if (err instanceof Anthropic.AuthenticationError) return 'Your API key was refused. Check it in ⚙ Settings.';
+  if (err instanceof Anthropic.PermissionDeniedError) return 'This API key isn\'t allowed to use this model.';
+  if (err instanceof Anthropic.RateLimitError) return 'Too many requests just now. Wait a moment and try again.';
+  if (err instanceof Anthropic.BadRequestError) return `The request was refused: ${err.message}`;
+  if (err instanceof Anthropic.APIConnectionError) return 'Couldn\'t reach Claude. Check your connection.';
+  if (err instanceof Anthropic.APIError) return `Claude error ${err.status ?? ''}: ${err.message}`;
+  return err.message || String(err);
+}
+
+async function send(text) {
+  if (busy || !text.trim()) return;
+  if (!apiKey()) { openSettings(true); return; }
+  busy = true;
+  setBusy(true);
+  addBubble('user', text);
+  messages.push({ role: 'user', content: [{ type: 'text', text }, { type: 'text', text: viewNote() }] });
+  let spoken = '';
+  try {
+    const c = await getClient();
+    let retries = 0;
+    for (let turn = 0; turn < 12; turn++) {
+      const bubble = addBubble('assistant', '');
+      bubble.classList.add('thinking');
+      let shown = '';
+      stream = c.beta.messages.stream({
+        model: MODEL,
+        max_tokens: 32000,
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        output_config: { effort: 'medium' },
+        cache_control: { type: 'ephemeral' },
+        system: SYSTEM,
+        tools: TOOLS,
+        messages,
+      });
+      stream.on('text', (d) => {
+        bubble.classList.remove('thinking');
+        shown += d;
+        setBubbleText(bubble, shown);
+      });
+      let msg;
+      try {
+        msg = await stream.finalMessage();
+        retries = 0;
+      } catch (err) {
+        bubble.remove();
+        if (stream.aborted || (err && err.name === 'APIUserAbortError')) throw Object.assign(new Error('Stopped.'), { quiet: true });
+        // A tool input that couldn't be parsed, or a dropped connection: try the turn again.
+        if ((Anthropic && err instanceof Anthropic.APIError) || retries++ >= 2) throw err;
+        turn--;
+        continue;
+      }
+      bubble.classList.remove('thinking');
+      if (!shown) bubble.remove();
+      spoken += shown ? `${shown} ` : '';
+
+      if (msg.stop_reason === 'refusal') {
+        messages.push({ role: 'assistant', content: msg.content });
+        addBubble('note', 'Claude declined to answer that.');
+        break;
+      }
+      const uses = msg.content.filter((b) => b.type === 'tool_use');
+      if (msg.stop_reason !== 'tool_use' || !uses.length) {
+        messages.push({ role: 'assistant', content: msg.content });
+        if (msg.stop_reason === 'max_tokens') addBubble('note', 'The reply was cut off (too long).');
+        break;
+      }
+      messages.push({ role: 'assistant', content: msg.content });
+      const results = uses.map((u) => {
+        const tool = TOOLS.find((t) => t.name === u.name);
+        try {
+          if (!tool) throw new Error(`Unknown tool ${u.name}`);
+          const bad = validate(tool.input_schema, u.input);
+          if (bad) throw new Error(`Invalid input: ${bad}`);
+          const out = RUN[u.name](u.input);
+          actionChip(u.name, u.input, out);
+          return { type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(out) };
+        } catch (e) {
+          return { type: 'tool_result', tool_use_id: u.id, content: e.message || String(e), is_error: true };
+        }
+      });
+      messages.push({ role: 'user', content: results }); // all results of a turn in one message
+    }
+  } catch (err) {
+    if (!err.quiet) addBubble('note', errorText(err));
+    else addBubble('note', 'Stopped.');
+    // Keep the history valid: drop an unanswered user turn so the next message starts clean.
+    trimDangling();
+  } finally {
+    stream = null;
+    busy = false;
+    setBusy(false);
+    if (spoken.trim() && prefs().speak) speak(spoken);
+  }
+}
+
+// After an error the last entry may be a user turn with no reply: remove it
+// (and a dangling tool call) so the conversation can go on.
+function trimDangling() {
+  while (messages.length && messages[messages.length - 1].role === 'user') {
+    messages.pop();
+    const last = messages[messages.length - 1];
+    if (last && last.role === 'assistant' && last.content.some((b) => b.type === 'tool_use')) messages.pop();
+    else break;
+  }
+}
+
+// ---------------------------------------------------------------- voice
+
+const Recognition = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
+let rec = null;
+const HEB = /[\u0590-\u05FF]/;
+
+function voiceLang(text = '') {
+  const l = prefs().lang;
+  if (l !== 'auto') return l;
+  if (text && HEB.test(text)) return 'he-IL';
+  return navigator.language || 'en-US';
+}
+
+function listen(input, onDone) {
+  if (!Recognition) return;
+  if (rec) { rec.stop(); return; }
+  window.speechSynthesis && window.speechSynthesis.cancel();
+  rec = new Recognition();
+  rec.lang = voiceLang();
+  rec.interimResults = true;
+  rec.continuous = false;
+  const before = input.value ? `${input.value} ` : '';
+  let final = '';
+  rec.onresult = (e) => {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      if (e.results[i].isFinal) final += e.results[i][0].transcript;
+      else interim += e.results[i][0].transcript;
+    }
+    input.value = before + final + interim;
+  };
+  rec.onerror = (e) => { if (e.error !== 'no-speech' && e.error !== 'aborted') addBubble('note', e.error === 'not-allowed' ? 'Microphone access was blocked. Allow it in the browser settings.' : `Voice input: ${e.error}`); };
+  rec.onend = () => {
+    rec = null;
+    panel.classList.remove('listening');
+    if (final.trim()) onDone();
+  };
+  panel.classList.add('listening');
+  rec.start();
+}
+
+function plain(md) {
+  return md.replace(/\*\*|__|`|#+\s/g, '').replace(/^\s*[-*]\s+/gm, '').replace(/♭/g, ' flat').replace(/♯/g, ' sharp').replace(/ø/g, ' half-diminished');
+}
+
+function speak(text) {
+  if (!window.speechSynthesis) return;
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(plain(text));
+  u.lang = voiceLang(text);
+  window.speechSynthesis.speak(u);
+}
+
+// ---------------------------------------------------------------- the panel
+
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null) e.append(k);
+  return e;
+};
+
+// Very small markdown: escape, then **bold**, *italic*, lists and line breaks.
+function render(md) {
+  const esc = md.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const lines = esc.split('\n');
+  let html = '';
+  let inList = false;
+  for (const ln of lines) {
+    const li = ln.match(/^\s*(?:[-*•]|\d+\.)\s+(.*)$/);
+    if (li) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${li[1]}</li>`; continue; }
+    if (inList) { html += '</ul>'; inList = false; }
+    html += ln.trim() ? `<p>${ln}</p>` : '';
+  }
+  if (inList) html += '</ul>';
+  return html.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>');
+}
+
+function addBubble(who, text) {
+  const list = panel.querySelector('.chat-log');
+  const b = el('div', { class: `chat-msg ${who}`, dir: 'auto' });
+  if (who === 'assistant') setBubbleText(b, text); else b.textContent = text;
+  list.append(b);
+  list.scrollTop = list.scrollHeight;
+  panel.querySelector('.chat-empty')?.remove();
+  return b;
+}
+function setBubbleText(b, text) {
+  b.innerHTML = render(text);
+  const list = panel.querySelector('.chat-log');
+  list.scrollTop = list.scrollHeight;
+}
+
+// A small line under a reply for each thing the assistant did, with a link to it.
+function actionChip(name, input, out) {
+  const labels = {
+    create_item: () => [`Created “${out.created.title}”`, out.created.id],
+    generate_line: () => [`Generated “${out.created.title}”`, out.created.id],
+    update_item: () => [`Changed “${out.updated.title}”`, out.updated.id],
+    show_item: () => [`Showing “${out.shown}”${out.playing ? ' ▶' : ''}`, null],
+    stop_playing: () => ['Stopped', null],
+    get_item: () => [`Read “${out.title}”`, null],
+    list_items: () => [`Looked through ${Array.isArray(out) ? out.length : 0} item(s)`, null],
+    get_lesson: () => [input.id ? `Read lesson ${input.id}` : 'Looked at the lessons', null],
+  };
+  const [text, id] = (labels[name] || (() => [name, null]))();
+  const chip = el('div', { class: 'chat-chip' }, text,
+    id ? el('button', { class: 'linkish', onclick: () => app.show(id, false) }, 'Show') : null,
+    id ? el('button', { class: 'linkish', onclick: () => app.play(id) }, '▶ Play') : null);
+  const log = panel.querySelector('.chat-log');
+  log.append(chip);
+  log.scrollTop = log.scrollHeight;
+}
+
+function setBusy(on) {
+  panel.classList.toggle('busy', on);
+  panel.querySelector('.chat-send').textContent = on ? '■' : '➤';
+  panel.querySelector('.chat-send').setAttribute('aria-label', on ? 'Stop' : 'Send');
+}
+
+function openSettings(needKey = false) {
+  const box = panel.querySelector('.chat-settings');
+  box.hidden = false;
+  if (needKey) box.querySelector('.chat-need').hidden = false;
+  box.querySelector('input[type=password]').focus();
+}
+
+function buildPanel() {
+  const p = prefs();
+  const input = el('textarea', { class: 'chat-input', rows: 1, dir: 'auto', placeholder: 'Ask, or tap 🎤 and talk…', 'aria-label': 'Message' });
+  const go = () => { const t = input.value; input.value = ''; autosize(); send(t); };
+  const autosize = () => { input.style.height = 'auto'; input.style.height = `${Math.min(140, input.scrollHeight)}px`; };
+  input.addEventListener('input', autosize);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } });
+  const mic = el('button', { class: 'chat-mic', title: Recognition ? 'Talk (tap again to stop)' : 'Voice input isn\'t available in this browser (try Chrome or Safari)', 'aria-label': 'Talk', disabled: !Recognition, onclick: () => listen(input, go) }, '🎤');
+  const sendBtn = el('button', { class: 'chat-send', 'aria-label': 'Send', onclick: () => { if (busy) { stream && stream.abort(); } else go(); } }, '➤');
+
+  const keyInput = el('input', { type: 'password', placeholder: 'sk-ant-…', autocomplete: 'off', value: apiKey(), 'aria-label': 'Anthropic API key' });
+  const settings = el('div', { class: 'chat-settings', hidden: true },
+    el('p', { class: 'chat-need', hidden: true }, 'To start, add your Anthropic API key.'),
+    el('label', { class: 'chat-field' }, el('span', {}, 'Anthropic API key'), keyInput),
+    el('p', { class: 'muted' }, 'Get one at console.anthropic.com → API keys (usage is billed to your Anthropic account). It stays in this browser only: it is not synced or shared with your sync link.'),
+    el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: p.speak, onchange: (e) => { setPrefs({ speak: e.target.checked }); if (!e.target.checked) window.speechSynthesis?.cancel(); } }), 'Read replies aloud'),
+    el('label', { class: 'chat-field' }, el('span', {}, 'Voice language'),
+      el('select', { onchange: (e) => setPrefs({ lang: e.target.value }) },
+        ...[['auto', 'Automatic'], ['en-US', 'English'], ['he-IL', 'עברית']].map(([v, t]) => el('option', { value: v, selected: p.lang === v }, t)))),
+    el('div', { class: 'chat-set-row' },
+      el('button', { class: 'btn primary', onclick: () => {
+        try { localStorage.setItem(KEY_STORE, keyInput.value.trim()); } catch (e) { /* ignore */ }
+        settings.hidden = true;
+        settings.querySelector('.chat-need').hidden = true;
+      } }, 'Save'),
+      el('button', { class: 'btn ghost', onclick: () => { messages = []; panel.querySelector('.chat-log').innerHTML = ''; panel.querySelector('.chat-log').append(emptyNote()); settings.hidden = true; } }, 'New conversation')));
+
+  const emptyNote = () => el('div', { class: 'chat-empty' },
+    el('p', {}, 'Ask about your licks, or have me write and change them. For example:'),
+    ...['Create a minor ii–V–i in D', 'Analyse the degrees of example 3', 'Generate a line over Gm7 C7 Fmaj7, starting on D', 'Transpose this lick to B♭', 'What does lesson 5.1 teach?'].map((t) =>
+      el('button', { class: 'chat-suggest', onclick: () => send(t) }, t)));
+
+  panel = el('aside', { class: 'chat-panel', 'aria-label': 'Assistant', hidden: true },
+    el('header', { class: 'chat-head' },
+      el('b', {}, 'Ask JazzLicks'),
+      el('span', { class: 'chat-sub' }, 'Claude'),
+      el('button', { class: 'chat-icon', title: 'Settings', 'aria-label': 'Settings', onclick: () => { settings.hidden = !settings.hidden; } }, '⚙'),
+      el('button', { class: 'chat-icon', title: 'Close', 'aria-label': 'Close', onclick: () => toggle(false) }, '✕')),
+    settings,
+    el('div', { class: 'chat-log', 'aria-live': 'polite' }, emptyNote()),
+    el('div', { class: 'chat-bar' }, mic, input, sendBtn));
+  document.body.append(panel);
+}
+
+function toggle(open) {
+  if (!panel) buildPanel();
+  const on = open ?? panel.hidden;
+  panel.hidden = !on;
+  document.body.classList.toggle('chat-open', on);
+  if (on) {
+    if (!apiKey()) openSettings(true);
+    else panel.querySelector('.chat-input').focus();
+    getClient().catch(() => {}); // load the SDK in the background
+  }
+}
+
+/** Set up the chat button. `api` gives access to the app (see app.js). */
+export function initAssistant(api) {
+  app = api;
+  const btn = document.getElementById('chat-btn');
+  if (btn) btn.addEventListener('click', () => toggle());
+}
+
+// For tests.
+export const _internals = { parseBars, describe: (p) => describe(p), RUN, validate, TOOLS, render, viewNote, noteStr };

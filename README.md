@@ -120,6 +120,18 @@ Interactive parts:
 
 Each chapter links to the Study lessons that practise it, and the search box filters chapters. The coach, the line generator and the Analyse scorecard have **📖** buttons that open the matching chapter in a pop-up, without leaving the lick. With a Study key chosen, the note and chord names in the lesson text are transposed into that key too.
 
+## Ask: the chat assistant
+
+**Ask** (top right) opens a chat with Claude that knows the app. Type, or tap 🎤 and talk (Chrome, Edge and Safari); tick "Read replies aloud" in ⚙ to hear the answers. It can:
+
+- find, read and **analyse** any lick (degrees over each chord, targets, approaches, enclosures, tensions, the scorecard): "analyse the degrees of example 3" (numbers follow the order on screen);
+- **create** licks, scales, Minus 1 tracks and Cats lines, in any key, tab and group: "create a minor ii–V–i in D", "make a Minus 1 track: Dm7 | G7 | Cmaj7, 4 bars";
+- **generate** a line with the bebop line generator and its settings;
+- **change** an item (title, group, tempo, style, Practice, Minus 1, its notes) or **transpose** it; the app's Undo takes a change back;
+- **show** and **play** items, and explain any Study lesson in your study key.
+
+It never deletes anything. It needs your own Anthropic API key (console.anthropic.com → API keys; usage is billed to that account). The key is stored in that browser only and is **not** synced or included in the sync link, so each person and device adds their own. It uses Claude Opus 5.6 (`claude-opus-5-6`), called straight from the page with the Anthropic SDK (`lib/anthropic-sdk.js`, Apache-2.0, loaded only when the chat is first opened).
+
 ## Recording yourself (Minus 1)
 
 Each **Minus 1** track has a **● Rec** button. It asks for the microphone, plays a bar of count-in and then loops the track while recording you; press **■ Stop** when you're done. The take appears under the track: listen to it, balance **Track** and **You**, fine-tune the **Timing**, and **Download MP3** (or WAV). Press **⏱** once per device to calibrate: clap (or play a short note) on 10 clicks, and the app measures the delay between the sound leaving the device and your playing coming back in, then lines every take up by it. The track is recorded straight from the app, so use headphones and the microphone only hears you. Takes aren't stored in the app, so download the ones you want to keep. The MP3 encoder is [lamejs](https://github.com/zhuker/lamejs) (LGPL, in `lib/`).

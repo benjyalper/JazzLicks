@@ -11,6 +11,7 @@ import { initSync, notifyChange, connect, disconnect, syncNow, syncInfo } from '
 import { seedCats, seedCatsNotes, seedOriginals } from './seed.js';
 import { UNITS, LESSONS, exampleFor, exerciseFor, runChecks, phraseFrom, inKeyText } from './study.js';
 import { CHAPTERS, CHORDS, SCALES, INTERVALS, DIATONIC_MAJOR, DIATONIC_MINOR, ROOTS, rootLabel, spell, noteLabel, chapterText, readableRoot } from './theory.js';
+import { initAssistant } from './assistant.js';
 import { analysePhrase, coach, ROLES, noteName, LOOK_AHEAD, generateLine, GEN_DEFAULTS, TICKS, DUR_STEPS } from './analyse.js';
 
 const STORAGE_KEY = 'jazzlicks.v1';
@@ -3368,6 +3369,79 @@ document.addEventListener('keydown', (e) => {
 
 // ---------------------------------------------------------------- boot
 
+// The chat assistant's view of the app (see assistant.js).
+function assistantApi() {
+  // Items in the order the tab shows them: ungrouped first, then each group and its subgroups.
+  const ordered = (tab, filtered = false) => {
+    const q = filtered ? searchQuery.trim().toLowerCase() : '';
+    const view = filtered && tab === activeTab ? groupView() : '';
+    const out = [];
+    const walk = (node) => { out.push(...node.items); for (const c of node.children.values()) walk(c); };
+    walk(groupTree(state.phrases.filter((p) => categoryOf(p) === tab && matches(p, q) && inView(p, view))));
+    return out;
+  };
+  const show = (id, edit) => {
+    const p = byId(id);
+    if (!p) return;
+    const cat = categoryOf(p);
+    if (activeTab !== cat || searchQuery || (groupView() && groupView() !== (p.group || NO_GROUP))) {
+      searchQuery = ''; $('#search').value = '';
+      groupViews[cat] = '';
+      setTab(cat);
+    }
+    if (edit) setEditing(id);
+    const ref = cards.get(id);
+    if (ref) {
+      ref.el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      ref.el.classList.add('flash');
+      setTimeout(() => ref.el.classList.remove('flash'), 1600);
+    }
+  };
+  return {
+    phrases: () => state.phrases,
+    ordered,
+    categoryOf,
+    byId,
+    newPhrase,
+    snapshot,
+    add(p) {
+      state.phrases.unshift(p);
+      save();
+      renderAll();
+    },
+    changed(p) {
+      save();
+      rebuildCard(p.id);
+      restartIfPlaying(p.id);
+    },
+    show,
+    play(id) {
+      const p = byId(id);
+      if (!p) return;
+      if (player.currentId === id && player.state === 'playing') return;
+      show(id, false);
+      togglePlay(id);
+    },
+    stop() { if (player.state !== 'stopped') player.stop(); },
+    studyKey: () => studyState().key,
+    lessonDone: (id) => isDone(id),
+    showLesson(id) { setStudy({ open: id }); setTab('study'); },
+    view() {
+      const ed = state.editingId && byId(state.editingId);
+      const pl = player.currentId && player.state === 'playing' && byId(player.currentId);
+      const st = studyState();
+      return {
+        tab: activeTab, group: groupView() === NO_GROUP ? '(no group)' : groupView(), search: searchQuery,
+        editing: ed ? { id: ed.id, title: ed.title } : null,
+        sel: ed && state.sel ? state.sel : null,
+        playing: pl ? { id: pl.id, title: pl.title } : null,
+        lesson: st.open, studyKey: st.key,
+        items: activeTab === 'study' || activeTab === 'theory' ? [] : ordered(activeTab, true).map((p) => ({ id: p.id, title: p.title || '(untitled)' })),
+      };
+    },
+  };
+}
+
 function boot() {
   backupOnce();
   load();
@@ -3395,6 +3469,7 @@ function boot() {
   renderAll();
 
   $('#sync-btn').addEventListener('click', openSyncDialog);
+  initAssistant(assistantApi());
   initSync({
     getData: syncData,
     applyData: applySynced,
