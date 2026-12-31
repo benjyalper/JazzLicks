@@ -778,3 +778,7 @@ body.chat-open { padding-right: min(420px, 100vw); }
 .chat-panel.mini .chat-bar { padding-top: 6px; }
 body.chat-open.chat-mini { padding-right: 0; padding-bottom: var(--chat-h, 0px); }
 @media (min-width: 901px) { .chat-panel.mini { right: 16px; bottom: 16px; border: 1px solid var(--line); border-radius: 16px; } body.chat-open.chat-mini { padding-bottom: 0; } }
+.chat-voice-row { display: flex; gap: 6px; }
+.chat-voice-row select:first-child { flex: 1; min-width: 0; }
+.chat-voice-row select { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }
+.chat-hint { font-size: 12px; color: var(--ink-soft); }

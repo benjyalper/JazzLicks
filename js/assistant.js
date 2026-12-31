@@ -559,16 +559,68 @@ function listen(input, onDone) {
   rec.start();
 }
 
+// Text as it should sound: chord symbols and numerals read the way musicians say them.
+const ROMAN = { i: 'one', ii: 'two', iii: 'three', iv: 'four', v: 'five', vi: 'six', vii: 'seven' };
+const QUAL = { maj7: 'major seven', 'Δ': 'major seven', 'Δ7': 'major seven', m7b5: 'half-diminished', 'm7♭5': 'half-diminished', 'ø': 'half-diminished', 'ø7': 'half-diminished', m7: 'minor seven', '-7': 'minor seven', 7: 'seven', m: 'minor', dim7: 'diminished seven', '°7': 'diminished seven' };
 function plain(md) {
-  return md.replace(/\*\*|__|`|#+\s/g, '').replace(/^\s*[-*]\s+/gm, '').replace(/♭/g, ' flat').replace(/♯/g, ' sharp').replace(/ø/g, ' half-diminished');
+  let t = md.replace(/\*\*|__|`|#+\s/g, '').replace(/^\s*[-*•]\s+/gm, '');
+  // ii–V–I, ii-V, V7
+  t = t.replace(/\b([iIvV]{1,3})(?:\s*[–-]\s*([iIvV]{1,3}))(?:\s*[–-]\s*([iIvV]{1,3}))?\b/g, (m, ...g) => g.slice(0, 3).filter((x) => typeof x === 'string').map((x) => ROMAN[x.toLowerCase()] || x).join(' '));
+  // Chord symbols: Dm7, B♭maj7, Em7♭5, Eø, A7♭9, C7alt
+  t = t.replace(/\b([A-G])(♭|♯|b|#)?(maj7|m7b5|m7♭5|m7|dim7|°7|ø7?|Δ7?|-7|7|m)(?:\s*\(?(♭|♯|b|#)(9|11|13)\)?)?(?![a-z])/g, (m, root, acc, q, a2, ext) => {
+    const accName = { '♭': ' flat', b: ' flat', '♯': ' sharp', '#': ' sharp' }[acc] || '';
+    const extName = ext ? ` ${{ '♭': 'flat', b: 'flat', '♯': 'sharp', '#': 'sharp' }[a2]} ${{ 9: 'nine', 11: 'eleven', 13: 'thirteen' }[ext]}` : '';
+    return `${root}${accName} ${QUAL[q] || q}${extName}`;
+  });
+  // Degrees and note names: ♭9 → flat nine, B♭ → B flat
+  t = t.replace(/([♭♯])(\d+)/g, (m, a, n) => `${a === '♭' ? 'flat' : 'sharp'} ${n}`);
+  return t.replace(/\|/g, ',').replace(/♭/g, ' flat').replace(/♯/g, ' sharp').replace(/ø/g, ' half-diminished').replace(/→/g, ' to ').replace(/\s{2,}/g, ' ');
+}
+
+// The browser's voices differ a lot: the default is often a small, robotic
+// one while far better ones are installed (Siri-quality "Enhanced"/"Premium"
+// voices on Apple devices, "Natural" voices in Edge, Google voices in Chrome).
+// Pick the best for the language unless the user chose one.
+const allVoices = () => (window.speechSynthesis ? window.speechSynthesis.getVoices() : []);
+function voiceScore(v) {
+  const n = `${v.name} ${v.voiceURI}`.toLowerCase();
+  let s = 0;
+  if (/premium/.test(n)) s += 60;
+  if (/enhanced|natural|neural|online/.test(n)) s += 50;
+  if (/google/.test(n)) s += 30;
+  if (/siri/.test(n)) s += 40;
+  if (/compact|espeak|robot|\bfred\b|\bralph\b|\bjunior\b|\bkathy\b|zarvox|trinoids|albert|bad news|bells|boing|bubbles|cellos|whisper|wobble|jester|organ|superstar|good news|deranged|hysterical|pipe organ/.test(n)) s -= 80;
+  if (!v.localService) s += 5; // network voices are usually the better ones
+  if (v.default) s += 2;
+  return s;
+}
+function bestVoice(lang) {
+  const want = lang.slice(0, 2).toLowerCase();
+  const chosen = prefs().voice;
+  const list = allVoices();
+  if (chosen) {
+    const v = list.find((x) => x.voiceURI === chosen);
+    if (v && v.lang.slice(0, 2).toLowerCase() === want) return v;
+  }
+  const same = list.filter((v) => v.lang.replace('_', '-').slice(0, 2).toLowerCase() === want);
+  same.sort((a, b) => voiceScore(b) - voiceScore(a) || (b.lang === lang) - (a.lang === lang));
+  return same[0] || null;
 }
 
 function speak(text) {
   if (!window.speechSynthesis) return;
   window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(plain(text));
-  u.lang = voiceLang(text);
-  window.speechSynthesis.speak(u);
+  const lang = voiceLang(text);
+  const voice = bestVoice(lang);
+  // Sentence by sentence: long single utterances get cut off in some browsers.
+  const parts = plain(text).match(/[^.!?;:\n]+[.!?;:]*\s*/g) || [plain(text)];
+  for (const part of parts.map((x) => x.trim()).filter(Boolean)) {
+    const u = new SpeechSynthesisUtterance(part);
+    u.lang = voice ? voice.lang : lang;
+    if (voice) u.voice = voice;
+    u.rate = prefs().rate || 1;
+    window.speechSynthesis.speak(u);
+  }
 }
 
 // ---------------------------------------------------------------- the panel
@@ -649,6 +701,30 @@ function openSettings(needKey = false) {
   box.querySelector('input[type=password]').focus();
 }
 
+// Settings: choose the voice (best ones first) and hear it.
+function voicePicker() {
+  const sel = el('select', { 'aria-label': 'Voice' });
+  const rate = el('select', { 'aria-label': 'Speed', onchange: (e) => setPrefs({ rate: Number(e.target.value) }) },
+    ...[[0.9, 'Slower'], [1, 'Normal'], [1.1, 'Faster'], [1.25, 'Fast']].map(([v, t]) => el('option', { value: v, selected: (prefs().rate || 1) === v }, t)));
+  const fill = () => {
+    const lang = voiceLang();
+    const want = lang.slice(0, 2).toLowerCase();
+    const list = allVoices().filter((v) => v.lang.replace('_', '-').slice(0, 2).toLowerCase() === want)
+      .sort((a, b) => voiceScore(b) - voiceScore(a) || a.name.localeCompare(b.name));
+    const best = bestVoice(lang);
+    sel.innerHTML = '';
+    sel.append(el('option', { value: '' }, best ? `Best available (${best.name})` : 'Best available'));
+    for (const v of list) sel.append(el('option', { value: v.voiceURI, selected: prefs().voice === v.voiceURI }, `${v.name}${v.lang !== lang ? ` · ${v.lang}` : ''}`));
+  };
+  sel.addEventListener('change', () => setPrefs({ voice: sel.value }));
+  fill();
+  if (window.speechSynthesis) window.speechSynthesis.addEventListener('voiceschanged', fill);
+  const test = el('button', { class: 'btn ghost', onclick: () => speak(voiceLang().startsWith('he') ? 'שלום! ככה אני נשמע. בוא נכתוב ליק.' : 'Hi! This is how I sound. Let\'s write a ii–V–I lick in F.') }, '▶ Test');
+  return el('div', { class: 'chat-field' }, el('span', {}, 'Voice'),
+    el('div', { class: 'chat-voice-row' }, sel, rate, test),
+    el('span', { class: 'chat-hint' }, 'On iPhone, nicer voices can be added free: Settings → Accessibility → Spoken Content → Voices → English → pick one marked Enhanced or Premium and download it, then reload this page and choose it here.'));
+}
+
 function buildPanel() {
   const p = prefs();
   const input = el('textarea', { class: 'chat-input', rows: 1, dir: 'auto', placeholder: 'Ask, or tap 🎤 and talk…', 'aria-label': 'Message' });
@@ -665,8 +741,9 @@ function buildPanel() {
     el('label', { class: 'chat-field' }, el('span', {}, 'Anthropic API key'), keyInput),
     el('p', { class: 'muted' }, 'Get one at console.anthropic.com → API keys (usage is billed to your Anthropic account). It stays in this browser only: it is not synced or shared with your sync link.'),
     el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: p.speak, onchange: (e) => { setPrefs({ speak: e.target.checked }); if (!e.target.checked) window.speechSynthesis?.cancel(); } }), 'Read replies aloud'),
+    voicePicker(),
     el('label', { class: 'chat-field' }, el('span', {}, 'Voice language'),
-      el('select', { onchange: (e) => setPrefs({ lang: e.target.value }) },
+      el('select', { onchange: (e) => { setPrefs({ lang: e.target.value }); window.speechSynthesis?.dispatchEvent(new Event('voiceschanged')); } },
         ...[['auto', 'Automatic'], ['en-US', 'English'], ['he-IL', 'עברית']].map(([v, t]) => el('option', { value: v, selected: p.lang === v }, t)))),
     el('div', { class: 'chat-set-row' },
       el('button', { class: 'btn primary', onclick: () => {
@@ -752,4 +829,4 @@ export function initAssistant(api) {
 }
 
 // For tests.
-export const _internals = { parseBars, describe: (p) => describe(p), RUN, validate, TOOLS, render, viewNote, noteStr };
+export const _internals = { plain, parseBars, describe: (p) => describe(p), RUN, validate, TOOLS, render, viewNote, noteStr };
