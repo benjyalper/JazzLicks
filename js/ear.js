@@ -102,11 +102,118 @@ function drawChord(host, q, { revealed, showNotes }) {
 
 let current = null; // { q, revealed, marked }
 const score = { right: 0, total: 0, streak: 0 };
+let refresh = () => {}; // redraw the tab (set while it is on screen)
+let toastFn = () => {};
+
+function sound(q, what, instrument) {
+  const chord = q.notes.map((n) => n.midi);
+  const t = target(q);
+  const steps = {
+    chord: [{ midis: chord, at: 0, dur: 2.2 }],
+    arpeggio: q.notes.map((n, k) => ({ midis: [n.midi], at: k * 0.45, dur: 0.9 })).concat([{ midis: chord, at: q.notes.length * 0.45 + 0.2, dur: 1.8 }]),
+    answer: [{ midis: chord, at: 0, dur: 1.4, vel: 0.6 }, { midis: [t.midi], at: 1.6, dur: 1.6, vel: 0.85 }],
+    note: [{ midis: [t.midi], at: 0, dur: 1.6, vel: 0.85 }],
+  }[what];
+  return playSteps(steps, instrument).catch(() => toastFn('Could not load the sounds. Check your connection.'));
+}
+function newQuestion() {
+  stopSteps();
+  current = { q: makeQuestion(prefs(), current && current.q), revealed: false, marked: false, fresh: false };
+  return current;
+}
+function markScore(ok) {
+  if (!current || current.marked) return;
+  current.marked = true;
+  score.total += 1;
+  if (ok) { score.right += 1; score.streak += 1; } else score.streak = 0;
+}
+const scoreInfo = () => ({ right: score.right, total: score.total, streak: score.streak });
+function info(withAnswer) {
+  const p = prefs();
+  const { q } = current;
+  const t = target(q);
+  const out = {
+    settings: { chords: p.qualities, find: p.target, show: p.show, inversions: p.inversions },
+    chord: p.show === 'all' || p.show === 'name' || current.revealed ? q.symbol : '(hidden: ear only)',
+    find: askName(q),
+    revealed: current.revealed,
+    score: scoreInfo(),
+  };
+  if (withAnswer || current.revealed) {
+    out.chord = q.symbol;
+    out.answer = noteLabel(t);
+    out.chord_tones = q.notes.slice().sort((a, b) => a.degree - b.degree).map((n) => `${noteLabel(n)} (${n.label})`).join(', ');
+  }
+  return out;
+}
+// A spoken or typed note name → pitch class (C=0). "B flat", "Bb", "B♭", "a sharp", "ef"...
+const LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+export function pitchClassOf(text) {
+  const t = String(text).trim().replace(/♭/g, 'b').replace(/♯/g, '#');
+  const m = t.match(/^([A-Ga-g])\s*(#|b|sharp|flat)?(?![a-z])/i);
+  if (!m) return null;
+  let pc = LETTER_PC[m[1].toUpperCase()];
+  const acc = (m[2] || '').toLowerCase();
+  if (acc === '#' || acc === 'sharp') pc += 1;
+  else if (acc === 'b' || acc === 'flat') pc -= 1;
+  return ((pc % 12) + 12) % 12;
+}
+
+/** Ear training for the chat assistant. */
+export const earQuiz = {
+  start(opts = {}) {
+    const patch = {};
+    if (opts.chords && opts.chords.length) patch.qualities = QUALITIES.map(([x]) => x).filter((x) => opts.chords.includes(x));
+    if (opts.find && TARGETS[opts.find]) patch.target = opts.find;
+    if (opts.show && SHOW.some(([v]) => v === opts.show)) patch.show = opts.show;
+    if (typeof opts.inversions === 'boolean') patch.inversions = opts.inversions;
+    setPrefs(patch);
+    if (opts.reset_score) Object.assign(score, { right: 0, total: 0, streak: 0 });
+    newQuestion();
+    refresh();
+    sound(current.q, 'chord', prefs().instrument);
+    return info(false);
+  },
+  status() { if (!current) newQuestion(); return info(false); },
+  play(what = 'chord') {
+    if (!current) newQuestion();
+    if (what === 'note' && !current.revealed) what = 'chord'; // don't give it away
+    sound(current.q, what, prefs().instrument);
+    return { playing: what };
+  },
+  reveal() {
+    if (!current) newQuestion();
+    current.revealed = true;
+    refresh();
+    sound(current.q, 'answer', prefs().instrument);
+    return info(true);
+  },
+  check(guess) {
+    if (!current) newQuestion();
+    const pc = pitchClassOf(guess);
+    if (pc === null) throw new Error(`"${guess}" isn't a note name. Use a letter A–G with ♭ or ♯.`);
+    const t = target(current.q);
+    const correct = pc === ((t.midi % 12) + 12) % 12;
+    markScore(correct);
+    current.revealed = true;
+    refresh();
+    sound(current.q, 'answer', prefs().instrument);
+    return { guess, correct, ...info(true) };
+  },
+  next() {
+    newQuestion();
+    refresh();
+    sound(current.q, 'chord', prefs().instrument);
+    return info(false);
+  },
+};
 
 /** The Ear tab. `toast` shows a short message. */
 export function renderEar(list, { toast = () => {} } = {}) {
   const p = prefs();
   const rerender = () => { list.innerHTML = ''; renderEar(list, { toast }); };
+  refresh = () => { if (list.isConnected && document.querySelector('.ear')) rerender(); };
+  toastFn = toast;
 
   // Settings
   const chip = (on, label, onclick) => el('button', { class: `ear-chip${on ? ' on' : ''}`, 'aria-pressed': String(on), onclick }, label);
@@ -138,10 +245,10 @@ export function renderEar(list, { toast = () => {} } = {}) {
   const showNotes = p.show === 'all' || p.show === 'notes';
   const staff = el('div', { class: 'ear-staff' });
   const chordMidis = q.notes.map((n) => n.midi);
-  const playChord = () => playSteps([{ midis: chordMidis, at: 0, dur: 2.2 }], p.instrument).catch(() => toast('Could not load the sounds. Check your connection.'));
-  const playArp = () => playSteps(q.notes.map((n, k) => ({ midis: [n.midi], at: k * 0.45, dur: 0.9 })).concat([{ midis: chordMidis, at: q.notes.length * 0.45 + 0.2, dur: 1.8 }]), p.instrument).catch(() => {});
-  const playAnswer = () => playSteps([{ midis: chordMidis, at: 0, dur: 1.4, vel: 0.6 }, { midis: [t.midi], at: 1.6, dur: 1.6, vel: 0.85 }], p.instrument).catch(() => {});
-  const playTarget = () => playSteps([{ midis: [t.midi], at: 0, dur: 1.6, vel: 0.85 }], p.instrument).catch(() => {});
+  const playChord = () => sound(q, 'chord', p.instrument);
+  const playArp = () => sound(q, 'arpeggio', p.instrument);
+  const playAnswer = () => sound(q, 'answer', p.instrument);
+  const playTarget = () => sound(q, 'note', p.instrument);
 
   const reveal = () => {
     if (current.revealed) { playAnswer(); return; }
@@ -154,13 +261,7 @@ export function renderEar(list, { toast = () => {} } = {}) {
     current = { q: makeQuestion(p, q), revealed: false, marked: false, fresh: true };
     rerender();
   };
-  const mark = (ok) => {
-    if (current.marked) return;
-    current.marked = true;
-    score.total += 1;
-    if (ok) { score.right += 1; score.streak += 1; } else score.streak = 0;
-    next();
-  };
+  const mark = (ok) => { markScore(ok); next(); };
 
   const answerBox = current.revealed
     ? el('div', { class: 'ear-answer' },

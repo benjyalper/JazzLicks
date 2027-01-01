@@ -3433,6 +3433,7 @@ function assistantApi() {
     studyKey: () => studyState().key,
     lessonDone: (id) => isDone(id),
     showLesson(id) { setStudy({ open: id }); setTab('study'); },
+    openTab(tab) { if (activeTab !== tab) setTab(tab); },
     // Open a lesson and play its example (or the user's exercise for it). Returns what happened.
     playLesson(id, part = 'example') {
       setStudy({ open: id });

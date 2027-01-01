@@ -128,6 +128,7 @@ The **Ear** tab plays (and shows) a random chord and asks for one of its notes. 
 - **Find**: 3rds, 7ths, guide tones (3rd or 7th) or chord tones (1, 3, 5 or 7).
 - **Show**: chord name and notes, notes only, name only, or ear only (nothing until you answer).
 - **Inversions** voices the chord with the 3rd, 5th or 7th at the bottom; **Play each new chord** plays it as soon as the next question appears.
+- **With the chat:** say "quiz me on the 7ths of dominant chords" (or any mix). The chat opens the quiz, you answer by naming the note ("B flat"), it tells you right or wrong, plays the answer, keeps score and goes on; "again" replays the chord. Works hands-free with 🎧.
 - ▶ Chord and ▶ Arpeggio replay it; after answering, ✓ Got it / ✗ Missed keep a score for the session. Keys: Enter or space = Answer, then Next; C = chord again.
 
 ## Ask: the chat assistant

@@ -3,6 +3,7 @@
 // tools below, which run here in the page. Claude is called straight from the
 // browser with the user's own Anthropic API key, kept on this device only
 // (never synced). The SDK is loaded the first time the chat is used.
+import { earQuiz } from './ear.js';
 import { MEASURE_TICKS, KEY_SIGS, noteTicks, midi, chordText, transposeMeasures } from './music.js';
 import { lineFacts, ROLES, noteName } from './analyse.js';
 import { LESSONS, exampleFor, generatedMeasures, inKeyText } from './study.js';
@@ -245,6 +246,24 @@ const TOOLS = [
     input_schema: { type: 'object', properties: {} },
   },
   {
+    name: 'ear_quiz',
+    description: 'Run the Ear tab\'s ear-training quiz: a random m7, 7 or maj7 chord is played (and shown) and the user finds one of its notes. action "start" opens the Ear tab with the given settings and plays the first chord; "next" plays a new chord; "play" replays (what: chord | arpeggio | answer | note); "check" takes the user\'s guess (a note name) and says if it was right, reveals and plays the answer and keeps score; "reveal" shows and plays the answer without scoring; "status" tells the current question and score. Results never include the answer until it is revealed or checked, so do not guess it yourself.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['start', 'next', 'play', 'check', 'reveal', 'status'] },
+        chords: { type: 'array', items: { type: 'string', enum: ['m7', '7', 'maj7'] }, description: 'start: kinds of chord (all three = random functions)' },
+        find: { type: 'string', enum: ['third', 'seventh', 'guide', 'tones'], description: 'start: 3rds, 7ths, guide tones (3rd or 7th) or chord tones (1 3 5 7)' },
+        show: { type: 'string', enum: ['all', 'notes', 'name', 'none'], description: 'start: show chord name and notes, notes only, name only, or nothing (ear only)' },
+        inversions: { type: 'boolean' },
+        reset_score: { type: 'boolean' },
+        what: { type: 'string', enum: ['chord', 'arpeggio', 'answer', 'note'] },
+        guess: { type: 'string', description: 'check: the note the user named, e.g. "B♭"' },
+      },
+      required: ['action'],
+    },
+  },
+  {
     name: 'play_lesson',
     description: 'Open a Study lesson on screen and play its example line (part "example", the default), or the user\'s own exercise for that lesson (part "exercise"). Use this whenever the user asks to hear or play a lesson\'s example; no need to copy it into Licks.',
     input_schema: { type: 'object', properties: { id: { type: 'string', description: 'Lesson id, e.g. "3.2"' }, part: { type: 'string', enum: ['example', 'exercise'] } }, required: ['id'] },
@@ -353,6 +372,15 @@ const RUN = {
     return { shown: p.title, playing: !!play };
   },
   stop_playing() { app.stop(); return { stopped: true }; },
+  ear_quiz({ action, chords, find, show, inversions, reset_score: resetScore, what, guess }) {
+    app.openTab('ear');
+    if (action === 'start') return earQuiz.start({ chords, find, show, inversions, reset_score: resetScore });
+    if (action === 'next') return earQuiz.next();
+    if (action === 'play') return earQuiz.play(what);
+    if (action === 'reveal') return earQuiz.reveal();
+    if (action === 'check') { if (!guess) throw new Error('check needs the guess.'); return earQuiz.check(guess); }
+    return earQuiz.status();
+  },
   async play_lesson({ id, part = 'example' }) {
     const l = LESSONS.find((x) => x.id === id);
     if (!l) throw new Error(`No lesson ${id}. Lessons go from 1.1 to 10.3.`);
@@ -384,6 +412,7 @@ const RUN = {
 function viewNote() {
   const v = app.view();
   const lines = [`Tab: ${v.tab}${v.group ? `, group "${v.group}"` : ''}${v.search ? `, search "${v.search}"` : ''}.`];
+  if (v.tab === 'ear') { const e = earQuiz.status(); lines.push(`Ear quiz on screen: chord ${e.chord}, find ${e.find}${e.revealed ? `, answer shown (${e.answer})` : ''}; score ${e.score.right}/${e.score.total}.`); }
   if (v.tab === 'study') lines.push(`Study: open lesson ${v.lesson}; study key ${v.studyKey === 'own' ? "each lesson's own key" : v.studyKey}.`);
   if (v.editing) lines.push(`Open for editing: "${v.editing.title}" (id ${v.editing.id})${v.sel ? `, note selected in bar ${v.sel.m + 1}` : ''}.`);
   if (v.playing) lines.push(`Playing: "${v.playing.title}" (id ${v.playing.id}).`);
@@ -401,7 +430,7 @@ Write lines the way bebop players do: chord tones on strong beats, scale steps a
 
 When asked to analyse, read the item, then explain in plain words: degrees over each chord, which notes are targets, approaches, enclosures or tensions, how the line moves into each change, and one or two concrete suggestions. Name notes with ♭ and ♯ in your replies.
 
-Replies may be read aloud, so keep them short and conversational: a few sentences, or a short list when listing degrees. No tables, no code blocks, no notation strings unless the user asks for them. After creating or changing something, say in one line what you made and where it is (tab and group), and offer to show or play it. To play a lesson's example (or the user's exercise for a lesson), use play_lesson; "the example" while a lesson is open means that lesson's example. Do not delete anything; if asked, say they can delete it from the item's ⋯ menu. Reply in the language the user writes in.`;
+Replies may be read aloud, so keep them short and conversational: a few sentences, or a short list when listing degrees. No tables, no code blocks, no notation strings unless the user asks for them. After creating or changing something, say in one line what you made and where it is (tab and group), and offer to show or play it. For ear training, use ear_quiz: start it with the settings the user asks for ("quiz me on the 3rds of minor chords" → chords [m7], find third), then give the question in a few words ("Here's the chord: find the 3rd.") without naming the answer. When the user names a note, call check with it and say right or wrong and what it was, then go on with next unless they want to stop. "Again" or "play it again" → play. Keep quiz replies very short, one sentence. To play a lesson's example (or the user's exercise for a lesson), use play_lesson; "the example" while a lesson is open means that lesson's example. Do not delete anything; if asked, say they can delete it from the item's ⋯ menu. Reply in the language the user writes in.`;
 
 // ---------------------------------------------------------------- the conversation
 
@@ -1051,6 +1080,7 @@ function actionChip(name, input, out) {
     update_item: () => [`Changed “${out.updated.title}”`, out.updated.id],
     show_item: () => [`Showing “${out.shown}”${out.playing ? ' ▶' : ''}`, null],
     stop_playing: () => ['Stopped', null],
+    ear_quiz: () => [{ start: 'Ear quiz started', next: 'Next chord', play: 'Played it again', check: out.correct ? `✓ ${out.answer} is right` : `✗ It was ${out.answer}`, reveal: `Answer: ${out.answer}`, status: 'Checked the quiz' }[input.action] || 'Ear quiz', null],
     play_lesson: () => [`Playing lesson ${out.lesson} ${input.part === 'exercise' ? 'exercise' : 'example'}${out.playing ? ' ▶' : ''}`, null],
     get_item: () => [`Read “${out.title}”`, null],
     list_items: () => [`Looked through ${Array.isArray(out) ? out.length : 0} item(s)`, null],
@@ -1060,7 +1090,7 @@ function actionChip(name, input, out) {
   const chip = el('div', { class: 'chat-chip' }, text,
     id ? el('button', { class: 'linkish', onclick: () => { revealApp(); app.show(id, false); } }, 'Show') : null,
     id ? el('button', { class: 'linkish', onclick: () => { revealApp(); app.play(id); } }, '▶ Play') : null);
-  if (name === 'show_item' || name === 'play_lesson' || name === 'get_lesson' && input.show) revealApp();
+  if (name === 'show_item' || name === 'play_lesson' || name === 'ear_quiz' || name === 'get_lesson' && input.show) revealApp();
   const log = panel.querySelector('.chat-log');
   log.append(chip);
   log.scrollTop = log.scrollHeight;
@@ -1249,6 +1279,12 @@ function toggle(open) {
 /** Set up the chat button. `api` gives access to the app (see app.js). */
 export function initAssistant(api) {
   app = api;
+  window.addEventListener('jazzlicks:cue', () => {
+    if (busy) return; // the chat itself asked for it
+    const wasSpeaking = convo && convo.state === 'speaking';
+    stopSpeech();
+    if (wasSpeaking) listenConvo();
+  });
   window.addEventListener('jazzlicks:music', (e) => {
     musicOn = e.detail === 'playing';
     if (!musicOn) return;

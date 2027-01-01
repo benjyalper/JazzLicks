@@ -549,10 +549,11 @@ export async function playSteps(steps, instrument = 'piano') {
     s.midis.forEach((m, k) => sampler.triggerAttackRelease(noteName(m), s.dur, t0 + s.at + (s.roll || 0) * k, s.vel ?? 0.75));
     end = Math.max(end, s.at + s.dur + (s.roll || 0) * s.midis.length);
   }
-  music('playing');
-  earTimer = setTimeout(() => { earTimer = null; music('stopped'); if (player.state !== 'playing') releaseAudioSession(); }, (end + 0.8) * 1000);
+  // A short cue, not music: it cuts the chat off but doesn't keep it quiet afterwards.
+  try { window.dispatchEvent(new CustomEvent('jazzlicks:cue')); } catch (e) { /* ignore */ }
+  earTimer = setTimeout(() => { earTimer = null; if (player.state !== 'playing') releaseAudioSession(); }, (end + 0.8) * 1000);
 }
 export function stopSteps() {
   if (earSampler) { try { earSampler.releaseAll(); } catch (e) { /* ignore */ } }
-  if (earTimer) { clearTimeout(earTimer); earTimer = null; music('stopped'); }
+  if (earTimer) { clearTimeout(earTimer); earTimer = null; }
 }
