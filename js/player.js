@@ -531,3 +531,28 @@ export async function previewNote(midiNumber, instrument) {
 export function warmUp(instrument) {
   loadInstrument(instrument).catch(() => {});
 }
+
+// Ear training: play groups of pitches at set times, e.g. a chord and then one
+// of its notes. steps = [{ midis: [60, 64, 67], at: 0, dur: 1.6 }, ...] (seconds).
+let earTimer = null;
+let earSampler = null;
+export async function playSteps(steps, instrument = 'piano') {
+  stopSteps();
+  if (player.state === 'playing' || player.state === 'paused') player.stop();
+  const started = unlockAudio();
+  const sampler = await loadInstrument(instrument);
+  await started;
+  earSampler = sampler;
+  const t0 = Tone.now() + 0.05;
+  let end = 0;
+  for (const s of steps) {
+    s.midis.forEach((m, k) => sampler.triggerAttackRelease(noteName(m), s.dur, t0 + s.at + (s.roll || 0) * k, s.vel ?? 0.75));
+    end = Math.max(end, s.at + s.dur + (s.roll || 0) * s.midis.length);
+  }
+  music('playing');
+  earTimer = setTimeout(() => { earTimer = null; music('stopped'); if (player.state !== 'playing') releaseAudioSession(); }, (end + 0.8) * 1000);
+}
+export function stopSteps() {
+  if (earSampler) { try { earSampler.releaseAll(); } catch (e) { /* ignore */ } }
+  if (earTimer) { clearTimeout(earTimer); earTimer = null; music('stopped'); }
+}

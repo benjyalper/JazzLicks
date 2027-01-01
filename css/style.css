@@ -798,3 +798,28 @@ body.chat-open.chat-mini { padding-right: 0; padding-bottom: var(--chat-h, 0px);
 .chat-openai[hidden] { display: none; }
 .chat-openai input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }
 .chat-panel[data-convo='tap'] .chat-status-text { color: #fff; background: var(--accent); border-radius: 999px; padding: 10px 14px; font-weight: 700; text-align: center; }
+
+/* Ear training */
+.ear { max-width: 760px; margin: 0 auto; display: grid; gap: 14px; }
+.ear-head h2 { margin: 0 0 4px; }
+.ear-head p { margin: 0; }
+.ear-settings { display: grid; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.ear-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ear-lbl { width: 56px; color: var(--ink-soft); font-size: 14px; }
+.ear-chip { font: inherit; border: 1px solid var(--line); background: var(--paper); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+.ear-chip.on { background: var(--ink); color: var(--card); border-color: var(--ink); }
+.ear-seg { flex-wrap: wrap; }
+.ear-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: grid; gap: 12px; justify-items: center; text-align: center; }
+.ear-q { display: grid; gap: 2px; }
+.ear-symbol { font-family: 'Kalam', cursive; font-size: 44px; line-height: 1.1; }
+.ear-ask { font-size: 18px; }
+.ear-ask b { color: var(--accent); }
+.ear-staff { width: 100%; max-width: 300px; min-height: 176px; display: flex; justify-content: center; }
+.ear-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.ear-reveal { min-width: 120px; }
+.ear-answer { display: grid; gap: 6px; }
+.ear-answer p { margin: 0; }
+.ear-note { color: #d9480f; font-size: 22px; }
+.ear-mark { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 4px; }
+.ear-score { margin: 0; display: flex; gap: 10px; align-items: center; }
+.ear-score .linkish, .ear-mark .linkish { background: none; border: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }

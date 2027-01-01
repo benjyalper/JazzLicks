@@ -12,6 +12,7 @@ import { seedCats, seedCatsNotes, seedOriginals } from './seed.js';
 import { UNITS, LESSONS, exampleFor, exerciseFor, runChecks, phraseFrom, inKeyText } from './study.js';
 import { CHAPTERS, CHORDS, SCALES, INTERVALS, DIATONIC_MAJOR, DIATONIC_MINOR, ROOTS, rootLabel, spell, noteLabel, chapterText, readableRoot } from './theory.js';
 import { initAssistant } from './assistant.js';
+import { renderEar } from './ear.js';
 import { analysePhrase, coach, ROLES, noteName, LOOK_AHEAD, generateLine, GEN_DEFAULTS, TICKS, DUR_STEPS } from './analyse.js';
 
 const STORAGE_KEY = 'jazzlicks.v1';
@@ -58,7 +59,8 @@ const CATEGORIES = [
   { id: 'minus1', label: 'Minus 1', newTitle: 'New track', empty: 'No Minus 1 tracks yet (chords only, no notes).' },
   { id: 'cats', label: 'Cats', newTitle: 'New line', empty: 'No lines from the cats yet. Group them by artist with ⋯ → Group….' },
   { id: 'study', label: 'Study', newTitle: 'New exercise', empty: '' },
-  { id: 'theory', label: 'Theory', newTitle: 'New lick', empty: '' },
+  { id: 'theory', label: 'Theory', newTitle: 'New lick', empty: '', pages: true },
+  { id: 'ear', label: 'Ear', newTitle: 'New lick', empty: '', pages: true },
 ];
 const TAB_KEY = 'jazzlicks.tab';
 const HEBREW = /[\u0590-\u05FF]/;
@@ -100,7 +102,7 @@ function renderTabs() {
     bar.append(h('button', {
       class: 'tab' + (activeTab === c.id ? ' on' : ''), role: 'tab', 'aria-selected': activeTab === c.id ? 'true' : 'false',
       onclick: () => setTab(c.id),
-    }, c.label, h('span', { class: 'tab-count' }, String(count))));
+    }, c.label, c.pages ? null : h('span', { class: 'tab-count' }, String(count))));
   }
   renderGroupPicker();
   const cat = CATEGORIES.find((c) => c.id === activeTab);
@@ -354,7 +356,7 @@ const inView = (p, v) => !v || (v === NO_GROUP ? !p.group : !!p.group && (p.grou
 
 function renderGroupPicker() {
   const sel = $('#group-view');
-  const paths = activeTab === 'study' || activeTab === 'theory' ? [] : groupPaths(activeTab);
+  const paths = activeTab === 'study' || activeTab === 'theory' || activeTab === 'ear' ? [] : groupPaths(activeTab);
   sel.hidden = !paths.length;
   sel.innerHTML = '';
   if (!paths.length) return;
@@ -385,6 +387,10 @@ function renderAll() {
   }
   if (activeTab === 'theory') {
     renderTheory(list);
+    return;
+  }
+  if (activeTab === 'ear') {
+    renderEar(list, { toast });
     return;
   }
   const q = searchQuery.trim().toLowerCase();
@@ -578,7 +584,7 @@ function buildCard(p) {
       h('button', { onclick: () => newLickFrom(clipboard()) }, 'New lick from copied'),
       h('button', { onclick: () => movePhrase(p.id, -1) }, 'Move up'),
       h('button', { onclick: () => movePhrase(p.id, 1) }, 'Move down'),
-      ...CATEGORIES.filter((c) => c.id !== categoryOf(p)).map((c) => h('button', { onclick: () => moveToCategory(p.id, c.id) }, `Move to ${c.label}`)),
+      ...CATEGORIES.filter((c) => c.id !== categoryOf(p) && !c.pages).map((c) => h('button', { onclick: () => moveToCategory(p.id, c.id) }, `Move to ${c.label}`)),
       h('button', { class: 'danger', onclick: () => deletePhrase(p.id) }, 'Delete')));
 
   const keySel = h('select', {
@@ -2373,6 +2379,7 @@ function setEditing(id) {
 }
 
 function addPhrase(group) {
+  if (CATEGORIES.find((c) => c.id === activeTab)?.pages) { setTab('licks'); group = undefined; } // Theory and Ear hold no items
   const p = newPhrase(activeTab);
   if (typeof group === 'string') p.group = group;
   else if (groupView() && groupView() !== NO_GROUP) p.group = groupView(); // + New while viewing a group
@@ -3453,7 +3460,7 @@ function assistantApi() {
         sel: ed && state.sel ? state.sel : null,
         playing: pl ? { id: pl.id, title: pl.title } : null,
         lesson: st.open, studyKey: st.key,
-        items: activeTab === 'study' || activeTab === 'theory' ? [] : ordered(activeTab, true).map((p) => ({ id: p.id, title: p.title || '(untitled)' })),
+        items: activeTab === 'study' || activeTab === 'theory' || activeTab === 'ear' ? [] : ordered(activeTab, true).map((p) => ({ id: p.id, title: p.title || '(untitled)' })),
       };
     },
   };

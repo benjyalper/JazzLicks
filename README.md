@@ -120,6 +120,16 @@ Interactive parts:
 
 Each chapter links to the Study lessons that practise it, and the search box filters chapters. The coach, the line generator and the Analyse scorecard have **📖** buttons that open the matching chapter in a pop-up, without leaving the lick. With a Study key chosen, the note and chord names in the lesson text are transposed into that key too.
 
+## Ear: guide-tone ear training
+
+The **Ear** tab plays (and shows) a random chord and asks for one of its notes. Find it by singing or playing, then press **Answer**: the note turns orange on the staff and you hear the chord, then that note on its own.
+
+- **Chords**: m7, 7, maj7, or any mix (All = random functions).
+- **Find**: 3rds, 7ths, guide tones (3rd or 7th) or chord tones (1, 3, 5 or 7).
+- **Show**: chord name and notes, notes only, name only, or ear only (nothing until you answer).
+- **Inversions** voices the chord with the 3rd, 5th or 7th at the bottom; **Play each new chord** plays it as soon as the next question appears.
+- ▶ Chord and ▶ Arpeggio replay it; after answering, ✓ Got it / ✗ Missed keep a score for the session. Keys: Enter or space = Answer, then Next; C = chord again.
+
 ## Ask: the chat assistant
 
 **Ask** (top right) opens a chat with Claude that knows the app. Type, or tap 🎤 and talk (Chrome, Edge and Safari); tap 🔊 in the chat header (or tick "Read replies aloud" in ⚙) to hear the answers; questions asked with 🎤 are always answered aloud. **Studio voices** (Nova and Shimmer, female; Onyx and Ash, male) sound the same on the phone and the computer: choose one under ⚙ → Voice and paste an OpenAI API key (platform.openai.com → API keys; about 1–2 cents per minute of speech, billed by OpenAI; the key stays in that browser, never synced). If the key fails, the chat falls back to the device's voice. Without a key, the chat picks the best voice your device has (and reads chord names the way musicians say them); choose another under ⚙ → Voice and press ▶ Test. On iPhone you can add better voices free: Settings → Accessibility → Spoken Content → Voices → English, then a voice marked Enhanced or Premium. It can:
